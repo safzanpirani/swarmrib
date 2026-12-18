@@ -12,7 +12,8 @@ are in flight at the same time.
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Coroutine, Iterable
+from collections.abc import Coroutine, Iterable
+from typing import Any
 
 from .backends.base import Backend
 from .node import Node

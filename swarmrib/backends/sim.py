@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from collections import OrderedDict
-from typing import Callable
+from collections.abc import Callable
 
 from ..node import Node, Usage
 from .base import Backend, Completion
