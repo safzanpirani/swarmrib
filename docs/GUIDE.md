@@ -180,3 +180,38 @@ In omp, run `%pip install git+https://github.com/safzanpirani/swarmrib` in an
 `eval` cell; top-level `await` works there, so the snippets above run as-is.
 In Prime Agent, install the package into the kernel venv. `SKILL.md` in the
 repository root describes the API and the backend facts above for an agent.
+
+## 9. Verify it on Linux with Capy
+
+I wrote swarmrib on macOS with Python 3.12. Before publishing it I handed the
+Linux check to a [Capy](https://capy.ai) thread, started from omp with the
+`capy` tool (Claude Haiku 5.5, a medium cloud machine). The assignment, condensed:
+
+> swarmrib has only been tested on macOS with Python 3.12. Install it with
+> `pip install -e '.[dev]'` and run `pytest -q` on Python 3.12 and 3.10. Fix
+> every failure at its cause without weakening assertions. Run `ruff check .`
+> and `ruff format --check .` and fix the findings without changing
+> behaviour. Add a GitHub Actions workflow: ubuntu-latest only, Python 3.10
+> and 3.12, skip Markdown-only changes, run ruff and pytest. Do not call any
+> LLM API from tests or examples. Open a pull request that lists what failed
+> on Linux, what you changed, and the commands you ran with their results.
+
+What came back, in [pull request #1](https://github.com/safzanpirani/swarmrib/pull/1):
+
+- The suite passed unchanged on Linux: 37 passed and 1 skipped on Python
+  3.12.3 and on 3.10.22. The skipped test needs `ovnfs`, which the VM does
+  not have. The timeout test that kills a benchmark's whole process group
+  passed there too.
+- `ruff check` found 20 issues, all fixed without behaviour changes. Two were
+  closures in the autoresearch loop that read the loop variables. They run
+  inside the same iteration, so no result was wrong, but Capy bound the
+  variables as default arguments so a later refactor cannot break them.
+- `ruff format` rewrote 10 files, in a separate commit. Ruff also formats
+  Python blocks inside Markdown, so Capy excluded `*.md` from ruff instead of
+  letting it rewrite the docs.
+- The new workflow passed on its first run: Python 3.12 in 19 s and 3.10 in
+  25 s.
+
+I read the three commits and merged them with a rebase.
+
+Disclosure: I'm a Capy Ambassador and get Capy Max free.
