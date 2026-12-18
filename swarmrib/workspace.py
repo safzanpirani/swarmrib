@@ -125,8 +125,16 @@ class Workspace:
 
     def run(self, cmd: str, *, timeout: float = 600.0) -> RunResult:
         posix = os.name == "posix"
-        with subprocess.Popen(cmd, shell=True, cwd=self.path, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              text=True, errors="replace", start_new_session=posix) as p:
+        with subprocess.Popen(
+            cmd,
+            shell=True,
+            cwd=self.path,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            start_new_session=posix,
+        ) as p:
             try:
                 stdout, stderr = p.communicate(timeout=timeout)
             except subprocess.TimeoutExpired as exc:

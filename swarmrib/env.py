@@ -1,13 +1,13 @@
 """Build a backend from environment variables, so examples and kernels need no code changes.
 
-    SWARMRIB_BACKEND       openai (default) | anthropic | sim
-    SWARMRIB_URL           base URL of an OpenAI-compatible server, ending in /v1
-    SWARMRIB_MODEL         model id
-    SWARMRIB_API_KEY_FILE  file holding the API key (or SWARMRIB_API_KEY / ANTHROPIC_API_KEY)
-    SWARMRIB_CONCURRENCY   requests in flight (default: 1 for openai, 8 for anthropic)
-    SWARMRIB_OPEN_TURNS    native | flag | emulate (openai only, default native)
-    SWARMRIB_EXTRA         JSON merged into every OpenAI request body, e.g. {"reasoning_effort": "off"}
-    SWARMRIB_TTL           5m | 1h (anthropic only)
+SWARMRIB_BACKEND       openai (default) | anthropic | sim
+SWARMRIB_URL           base URL of an OpenAI-compatible server, ending in /v1
+SWARMRIB_MODEL         model id
+SWARMRIB_API_KEY_FILE  file holding the API key (or SWARMRIB_API_KEY / ANTHROPIC_API_KEY)
+SWARMRIB_CONCURRENCY   requests in flight (default: 1 for openai, 8 for anthropic)
+SWARMRIB_OPEN_TURNS    native | flag | emulate (openai only, default native)
+SWARMRIB_EXTRA         JSON merged into every OpenAI request body, e.g. {"reasoning_effort": "off"}
+SWARMRIB_TTL           5m | 1h (anthropic only)
 """
 
 from __future__ import annotations

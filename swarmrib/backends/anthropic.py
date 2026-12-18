@@ -106,8 +106,9 @@ class AnthropicBackend(Backend):
                 messages.append({"role": role, "content": [block]})
         body: dict[str, Any] = {"model": self.model, "max_tokens": max_tokens, "messages": messages}
         # Claude 4.7 and later reject non-default sampling parameters.
-        if not self.model.startswith(("claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-haiku-5",
-                                      "claude-sonnet-5", "claude-mythos-", "claude-fable-")):
+        if not self.model.startswith(
+            ("claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-haiku-5", "claude-sonnet-5", "claude-mythos-", "claude-fable-")
+        ):
             body["temperature"] = temperature
         if system:
             body["system"] = system

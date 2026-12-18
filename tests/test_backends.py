@@ -97,7 +97,10 @@ async def test_openai_emulates_open_turns_for_servers_that_restart_them():
 
 
 async def test_openai_strips_an_echoed_prefill():
-    reply = {"choices": [{"message": {"content": "1 2 3 4 5 6"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 9, "completion_tokens": 2}}
+    reply = {
+        "choices": [{"message": {"content": "1 2 3 4 5 6"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 9, "completion_tokens": 2},
+    }
     b = sr.OpenAIBackend("http://x/v1", "m", transport=_transport([], reply))
     node = sr.ctx().user("count").assistant("1 2 ", partial=True).assistant("3 4", partial=True)
     c = await b.generate(node, max_tokens=5, temperature=0, stop=None)

@@ -39,6 +39,7 @@ def _cached_tokens(body: dict[str, Any]) -> int:
             return v
     return 0
 
+
 EMULATE_NUDGE = "Continue your previous message from exactly where it stops. Do not repeat any of it and do not comment on this request."
 
 
