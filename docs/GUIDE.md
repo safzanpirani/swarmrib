@@ -1,0 +1,182 @@
+# Walkthrough: fork a warm 34K-token context 14 ways on one GPU
+
+This guide reproduces the two runs in the README from scratch: a fork, rewind
+and re-fork sweep over a long corpus, and a tree-search autoresearch loop
+where every branch also gets its own checkout. Each step shows the exact
+prompt sent and the numbers that came back.
+
+## 1. Pick a server that shares diverging prefixes
+
+Forking only saves work if the server keeps the common prefix of two
+prompts that differ at the end. Check this before anything else. The probe
+below sends the same 80,000-character prefix with two different questions:
+
+```python
+import asyncio, os, swarmrib as sr
+
+async def probe():
+    b = sr.from_env()
+    base = open(os.path.join(os.path.dirname(asyncio.__file__), "base_events.py")).read()[:80000]
+    root = sr.ctx(backend=b)
+    for q in ("Q1: name one function.", "Q2: name another function."):
+        (out,) = await sr.gen(root.user(base + "\n\n" + q), max_tokens=4)
+        print(q, out.usage.prompt_tokens, out.usage.cached_tokens)
+
+asyncio.run(probe())
+```
+
+Two servers on the same RTX 3090:
+
+| Server | Q1 cached | Q2 cached | Q2 prompt time |
+|---|---|---|---|
+| llama.cpp `llama-server` (Inkling 2 Mini) | 0 of 22,032 | 21,504 of 22,032 | 0.33 s |
+| Strata chat API (Qwen4-35B-A3B) | 0 of 16,847 | 0 of 16,847 | 3.4 s |
+
+llama.cpp keeps the common prefix in 512-token blocks. Strata only reuses its
+cache when the new prompt extends the previous one exactly. Both are fine
+servers; only the first one makes forks cheap.
+
+## 2. Point swarmrib at the server
+
+```bash
+pip install git+https://github.com/safzanpirani/swarmrib
+export SWARMRIB_URL=http://YOUR-HOST:8414/v1
+export SWARMRIB_MODEL=inkling-2-mini
+export SWARMRIB_API_KEY_FILE=~/.config/swarmrib/server.key
+export SWARMRIB_EXTRA='{"chat_template_kwargs":{"enable_thinking":false}}'
+```
+
+`SWARMRIB_EXTRA` is merged into every request body. Here it turns off the
+model's thinking so replies stay short. For Strata, add
+`SWARMRIB_OPEN_TURNS=emulate` because its chat route starts a new turn
+instead of continuing a prefilled one.
+
+## 3. Prefill once, fork eight ways
+
+`examples/fork_theories.py` loads 120,000 characters of CPython's asyncio
+source as the trunk and warms it:
+
+```python
+root = sr.ctx("You are a systems researcher. Be concrete and brief. Name the functions you rely on.", backend=backend)
+trunk = root.user(f"Here is a codebase.\n{corpus}\n\n")
+await sr.warm(trunk)
+```
+
+Then it forks the trunk once per lens. Each branch appends this to the same
+user turn, with a different lens:
+
+> Through the lens of cancellation and cleanup, state the one design theory
+> that best explains this code. First say in two sentences which code you are
+> looking at. Then write your key premise on its own line, starting with
+> 'Assumption:', and derive two consequences from it.
+
+```python
+asks = trunk.fork(8, lambda i, n: n.add(f"Through the lens of {LENSES[i]}, ..."))
+first = await sr.gen(asks, max_tokens=450, temperature=0.7)
+```
+
+The warm request read 34,133 tokens in 11.7 s. Each of the eight branches then
+read about 34,190 tokens, 33,792 of them from cache, and finished in 3.0 to
+3.8 s including 337 to 442 output tokens.
+
+## 4. Rewind to just before the assumption
+
+Every reply states its premise on a line starting with `Assumption:`. The
+script picks one branch, finds that line and cuts the reply there:
+
+```python
+cut = pick.find(r"^\W*Assumption:", flags=re.M | re.I)   # 160 in the recorded run
+rewound = pick.rewind(cut)
+```
+
+`rewound` is an open assistant turn holding the reply's first 160 characters:
+
+> The code is asyncio's event-loop core: `base_events.py` (`BaseEventLoop`,
+> `Server`, `_run_once`) plus `tasks.py`/`events.py` (`Task`, `Handle`,
+> `TimerHandle`).
+
+## 5. Fork again from inside the turn
+
+Each new branch writes a different premise into the open turn and lets the
+model continue from there:
+
+```python
+alts = rewound.fork(6, lambda i, n: n.assistant(f"Assumption: {ALTERNATIVES[i]}.\n", partial=True))
+second = await sr.gen(alts, max_tokens=450, temperature=0.7)
+```
+
+One of the six continuations, for "the clock can jump backwards":
+
+> `_run_once` computes `timeout = min(max(0, when - self.time()), MAXIMUM_SELECT_TIMEOUT)`
+> and `end_time = self.time() + self._clock_resolution`, so a backward clock
+> jump makes `timeout` 0 and `end_time` earlier, causing the loop to spin/poll
+> more often and run timers early.
+
+The six re-forks took 1.0 to 1.8 s each. The full output of both rounds is in
+[example-runs/fork-theories-llamacpp.md](example-runs/fork-theories-llamacpp.md).
+
+## 6. Collect what you abandoned and read the ledger
+
+```python
+root.tree.gc([a for a in first if a is not pick])
+print(root.tree.ledger)
+```
+
+```
+kind        reqs    prompt    cached    fresh  written   output    hit     sec
+all           15    513283    473088    40195        0     4005  92.2%   48.65
+gen           14    479150    473088     6062        0     4004  98.7%   36.93
+warm           1     34133         0    34133        0        1   0.0%   11.72
+```
+
+The same script against the Strata server reported 0 cached tokens for all 14
+branch requests and took 6.1 to 7.2 s per branch, almost all of it prefill
+([example-runs/fork-theories-strata.md](example-runs/fork-theories-strata.md)).
+
+## 7. Give each branch a checkout: tree-search autoresearch
+
+`examples/autoresearch_tree.py` runs the same fork pattern against code. The
+toy target is a trial-division prime counter, and its harness prints
+`METRIC ms=<value>` after checking ten known results:
+
+```bash
+python examples/autoresearch_tree.py --repo examples/toy-primes --file primes.py --width 4 --depth 3
+```
+
+The system prompt is:
+
+> You optimise code against a benchmark. Keep behaviour identical. Reply with
+> one line starting 'Idea:' and then the complete new file in a single fenced
+> code block.
+
+The trunk holds the goal, the harness contract, the baseline and the current
+file. Each branch appends one direction hint ("try a better algorithm", "try
+precomputation or caching", and so on). Every reply is written into its own
+workspace fork and benchmarked:
+
+```python
+ws = best["ws"].fork(f"sr{stamp}-d{d}-{i}")
+ws.write(args.file, code)
+res = await asyncio.to_thread(ws.run, args.cmd)   # res.metrics["ms"]
+```
+
+The winner gets its result appended as a user turn and becomes the next
+trunk; the losers are collected with `tree.gc` and their workspaces dropped.
+
+Recorded run ([example-runs/autoresearch-toy-primes.md](example-runs/autoresearch-toy-primes.md)):
+baseline 409.47 ms, best 1.42 ms after round 0 (a bytearray sieve). Rounds 1
+and 2 produced odd-only sieves that broke the `n < 3` cases and slower
+variants, so the round 0 winner stayed.
+
+The first harness I wrote timed repeated calls in one process. In round 0 one
+branch cached the sieve between calls and scored 0 ms. The bundled `bench.py`
+now times each call in a fresh interpreter with a different `n`. A search that
+runs many branches against one metric finds holes in the metric quickly, so
+write the harness before you trust its numbers.
+
+## 8. Use it from an agent's kernel
+
+In omp, run `%pip install git+https://github.com/safzanpirani/swarmrib` in an
+`eval` cell; top-level `await` works there, so the snippets above run as-is.
+In Prime Agent, install the package into the kernel venv. `SKILL.md` in the
+repository root describes the API and the backend facts above for an agent.

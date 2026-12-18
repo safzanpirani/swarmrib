@@ -1,0 +1,88 @@
+import os
+import shutil
+import subprocess
+import uuid
+
+import pytest
+
+import swarmrib as sr
+
+
+def test_parse_metrics_matches_autoresearch_lines():
+    m, asi = sr.parse_metrics('noise\nMETRIC ms=12.5\nMETRIC ms=11\nMETRIC bad=nan\nMETRIC junk=abc\nASI note={"a": 1}\nASI raw=hello\n')
+    assert m == {"ms": 11.0}
+    assert asi == {"note": {"a": 1}, "raw": "hello"}
+
+
+def test_copy_fork_isolates_branches_and_nests(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "f.txt").write_text("base\n")
+    root = sr.Workspace(str(repo))
+    a = root.fork("branch-a", use="copy")
+    a.write("f.txt", "changed\n")
+    r = a.run("cat f.txt; echo METRIC score=3")
+    assert r.ok and r.metrics == {"score": 3.0} and "changed" in r.output
+    assert (repo / "f.txt").read_text() == "base\n"
+    b = a.fork("branch-b", use="copy")
+    assert b.read("f.txt") == "changed\n"  # a child starts from its parent branch
+    a.drop()
+    b.drop()
+    assert not os.path.exists(a.path) and not os.path.exists(b.path)
+    assert repo.exists()
+
+
+def test_drop_only_removes_the_copy_created_by_fork(tmp_path):
+    repo = tmp_path / "parent" / "repo"
+    repo.mkdir(parents=True)
+    root = sr.Workspace(str(repo))
+    with pytest.raises(ValueError):
+        sr.Workspace(str(repo), kind="copy", origin=root).drop()
+    branch = root.fork("copy", use="copy")
+    original = branch.path
+    branch.path = root.path
+    branch.drop()
+    assert repo.is_dir() and not os.path.exists(original)
+
+
+def test_timeout_is_reported(tmp_path):
+    r = sr.Workspace(str(tmp_path)).run("echo started; echo error >&2; sleep 2", timeout=0.2)
+    assert r.timed_out and not r.ok
+    assert "started" in r.output and "error" in r.output
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
+def test_timeout_stops_shell_children(tmp_path):
+    import shlex
+    import sys
+
+    script = "import fcntl, time; f=open('lock', 'w'); fcntl.flock(f, fcntl.LOCK_EX); print('ready', flush=True); time.sleep(5)"
+    cmd = f"{shlex.quote(sys.executable)} -c {shlex.quote(script)} & wait"
+    result = sr.Workspace(str(tmp_path)).run(cmd, timeout=0.5)
+    assert result.timed_out and "ready" in result.output
+    # Allow a child that received SIGKILL to finish exiting after its shell.
+    acquire = "import fcntl; f=open('lock'); fcntl.flock(f, fcntl.LOCK_EX)"
+    subprocess.run([sys.executable, "-c", acquire], cwd=tmp_path, check=True, timeout=1)
+
+
+@pytest.mark.skipif(shutil.which("ovnfs") is None, reason="ovnfs not installed")
+def test_ovnfs_fork_of_a_subfolder_lands_in_that_subfolder_and_nests(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "pkg" / "f.txt").write_text("base\n")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    tag = uuid.uuid4().hex[:8]
+    alias = tmp_path / "alias"
+    alias.symlink_to(repo, target_is_directory=True)
+    a = sr.Workspace(str(alias / "pkg")).fork(f"srtest-{tag}-a", use="ovnfs")
+    try:
+        assert a.read("f.txt") == "base\n"
+        a.write("f.txt", "edited\n")
+        b = a.fork(f"srtest-{tag}-b")
+        try:
+            assert b.read("f.txt") == "edited\n"
+        finally:
+            b.drop()
+        assert (repo / "pkg" / "f.txt").read_text() == "base\n"
+    finally:
+        a.drop()

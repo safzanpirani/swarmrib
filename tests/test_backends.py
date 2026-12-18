@@ -1,0 +1,146 @@
+import json
+
+import httpx
+
+import swarmrib as sr
+
+
+def _transport(seen, reply):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=reply)
+
+    return httpx.MockTransport(handler)
+
+
+async def test_openai_reads_cached_tokens_from_usage_details():
+    seen = []
+    reply = {
+        "choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 96}},
+    }
+    b = sr.OpenAIBackend("http://x/v1", "m", transport=_transport(seen, reply))
+    c = await b.generate(sr.ctx("s").user("q"), max_tokens=5, temperature=0, stop=None)
+    assert (c.text, c.usage.prompt_tokens, c.usage.cached_tokens) == ("hi", 100, 96)
+    assert seen[0]["messages"] == [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}]
+
+
+async def test_openai_reads_llamacpp_timings_and_continues_open_turns():
+    seen = []
+    reply = {
+        "choices": [{"message": {"content": "x"}, "finish_reason": "length"}],
+        "usage": {"prompt_tokens": 50, "completion_tokens": 1},
+        "timings": {"cache_n": 42, "prompt_n": 8},
+    }
+    b = sr.OpenAIBackend("http://x/v1", "m", open_turns="flag", transport=_transport(seen, reply))
+    node = sr.ctx().user("q").assistant("partial", partial=True)
+    c = await b.generate(node, max_tokens=5, temperature=0, stop=["\n"])
+    assert c.usage.cached_tokens == 42
+    assert seen[0]["continue_final_message"] is True and seen[0]["add_generation_prompt"] is False
+    assert seen[0]["messages"][-1] == {"role": "assistant", "content": "partial"}
+    assert seen[0]["stop"] == ["\n"]
+
+
+def test_anthropic_breakpoints_mark_request_and_deepest_branch_points():
+    b = sr.AnthropicBackend("claude-x", api_key="k")
+    root = sr.ctx("sys")
+    trunk = root.user("corpus")
+    kids = trunk.fork(2, lambda i, n: n.add(f" q{i}"))
+    sub = kids[0].assistant("a").user("follow")
+    sub2 = kids[0].assistant("b")  # makes kids[0] a branch point too
+    assert sub2 is not None
+    marks = b.breakpoints(sub)
+    assert marks == {sub.id, kids[0].id, trunk.id}
+    body = b.payload(sub, max_tokens=10, temperature=0, stop=None)
+    assert body["system"] == [{"type": "text", "text": "sys"}]
+    first_user = body["messages"][0]["content"]
+    assert [blk["text"] for blk in first_user] == ["corpus", " q0"]
+    assert all("cache_control" in blk for blk in first_user)
+    assert sum("cache_control" in blk for m in body["messages"] for blk in m["content"]) == 3
+
+
+def test_anthropic_never_exceeds_four_breakpoints():
+    b = sr.AnthropicBackend("claude-x", api_key="k")
+    n = sr.ctx().user("u0")
+    for i in range(8):
+        n.add(f" side{i}")  # sibling makes n a branch point
+        n = n.add(f" main{i}")
+    assert len(b.breakpoints(n)) == 4
+
+
+async def test_anthropic_prefill_is_stripped_and_usage_is_normalised():
+    seen = []
+    reply = {
+        "content": [{"type": "text", "text": " more"}],
+        "stop_reason": "end_turn",
+        "usage": {"input_tokens": 10, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 90, "output_tokens": 3},
+    }
+    b = sr.AnthropicBackend("claude-x", api_key="k", ttl="1h", transport=_transport(seen, reply))
+    node = sr.ctx().user("q").assistant("We assume ", partial=True)
+    c = await b.generate(node, max_tokens=5, temperature=0, stop=None)
+    assert seen[0]["messages"][-1]["content"][0]["text"] == "We assume"
+    assert seen[0]["messages"][-1]["content"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    u = c.usage
+    assert (u.prompt_tokens, u.cached_tokens, u.cache_write_tokens, u.fresh_tokens) == (1000, 900, 90, 100)
+
+
+async def test_openai_emulates_open_turns_for_servers_that_restart_them():
+    seen = []
+    reply = {"choices": [{"message": {"content": "5 6"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 9, "completion_tokens": 2}}
+    b = sr.OpenAIBackend("http://x/v1", "m", open_turns="emulate", transport=_transport(seen, reply))
+    node = sr.ctx().user("count").assistant("1 2 3 4 ", partial=True)
+    await b.generate(node, max_tokens=5, temperature=0, stop=None)
+    msgs = seen[0]["messages"]
+    assert msgs[-2] == {"role": "assistant", "content": "1 2 3 4 "}
+    assert msgs[-1]["role"] == "user" and "continue" in msgs[-1]["content"].lower()
+    assert "continue_final_message" not in seen[0]
+
+
+async def test_openai_strips_an_echoed_prefill():
+    reply = {"choices": [{"message": {"content": "1 2 3 4 5 6"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 9, "completion_tokens": 2}}
+    b = sr.OpenAIBackend("http://x/v1", "m", transport=_transport([], reply))
+    node = sr.ctx().user("count").assistant("1 2 ", partial=True).assistant("3 4", partial=True)
+    c = await b.generate(node, max_tokens=5, temperature=0, stop=None)
+    assert c.text == " 5 6"
+
+
+async def test_flag_mode_preserves_a_repeated_prefix():
+    reply = {"choices": [{"message": {"content": "ha!"}}]}
+    b = sr.OpenAIBackend("http://x/v1", "m", open_turns="flag", transport=_transport([], reply))
+    node = sr.ctx().user("laugh").assistant("ha", partial=True)
+    c = await b.generate(node, max_tokens=5, temperature=0, stop=None)
+    assert c.text == "ha!"
+
+
+def test_rewind_to_start_sends_no_empty_prefill_or_nudge():
+    node = sr.ctx().user("question ").assistant("answer").rewind(0)
+    for mode in ("native", "flag", "emulate"):
+        b = sr.OpenAIBackend("http://x/v1", "m", open_turns=mode)
+        body = b.payload(node, max_tokens=5, temperature=0, stop=None)
+        assert body["messages"] == [{"role": "user", "content": "question "}]
+        assert "continue_final_message" not in body
+    b = sr.AnthropicBackend("claude-haiku-5-5", api_key="k")
+    body = b.payload(node, max_tokens=5, temperature=0.8, stop=None)
+    assert body["messages"][-1]["content"][0]["text"] == "question "
+    assert "temperature" not in body
+
+
+def test_anthropic_marks_last_nonblank_prefill_span_and_preserves_system_roles():
+    b = sr.AnthropicBackend("claude-haiku-4-5", api_key="k")
+    prefix = sr.ctx("rules").user("q").assistant("answer  ", partial=True)
+    node = prefix.add(" \n").add("\t")
+    body = b.payload(node, max_tokens=5, temperature=0, stop=None)
+    assert b.breakpoints(node) == {prefix.id}
+    assert [block["text"] for block in body["messages"][-1]["content"]] == ["answer"]
+    assert "cache_control" in body["messages"][-1]["content"][0]
+    assert body["temperature"] == 0
+
+
+async def test_anthropic_generation_preserves_mid_conversation_system_roles():
+    seen = []
+    reply = {"content": [{"type": "text", "text": "answer"}]}
+    b = sr.AnthropicBackend("claude-haiku-5-5", api_key="k", transport=_transport(seen, reply))
+    await sr.gen(sr.ctx("rules", backend=b).user("q").system("update"))
+    body = seen[0]
+    assert [m["role"] for m in body["messages"]] == ["user", "system"]
+    assert body["system"][0]["text"] == "rules"
