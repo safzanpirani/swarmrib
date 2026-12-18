@@ -82,7 +82,9 @@ async def main() -> None:
     history = []
 
     for d in range(args.depth):
-        asks = best["node"].fork(args.width, lambda i, n, d=d: n.add(f"\nThis attempt: try {DIRECTIONS[(d * args.width + i) % len(DIRECTIONS)]}."))
+        asks = best["node"].fork(
+            args.width, lambda i, n, d=d: n.add(f"\nThis attempt: try {DIRECTIONS[(d * args.width + i) % len(DIRECTIONS)]}.")
+        )
         outs = await sr.gen(asks, max_tokens=args.max_tokens, temperature=0.8)
 
         async def evaluate(i: int, out: sr.Node, d=d, best=best) -> dict:
@@ -97,7 +99,14 @@ async def main() -> None:
             out.score = -sign * value if value is not None else None
             note = f"METRIC {args.metric}={value:g}" if value is not None else "FAILED:\n" + res.output[-1500:]
             idea = next((ln for ln in out.text.splitlines() if ln.startswith("Idea:")), "Idea: (none)")
-            return {"node": out, "ws": ws, "score": sign * value if value is not None else math.inf, "code": code, "note": note, "idea": idea}
+            return {
+                "node": out,
+                "ws": ws,
+                "score": sign * value if value is not None else math.inf,
+                "code": code,
+                "note": note,
+                "idea": idea,
+            }
 
         # one at a time: parallel benchmark runs would skew each other's timings
         results = [await evaluate(i, o) for i, o in enumerate(outs)]
@@ -126,7 +135,9 @@ async def main() -> None:
     out_dir = os.path.join("runs", f"autoresearch-{stamp}")
     os.makedirs(out_dir, exist_ok=True)
     led.dump(os.path.join(out_dir, "ledger.jsonl"))
-    diff = "".join(difflib.unified_diff(original.splitlines(True), (best["code"] or original).splitlines(True), "a/" + args.file, "b/" + args.file))
+    diff = "".join(
+        difflib.unified_diff(original.splitlines(True), (best["code"] or original).splitlines(True), "a/" + args.file, "b/" + args.file)
+    )
     with open(os.path.join(out_dir, "report.md"), "w") as f:
         f.write(f"# autoresearch_tree {stamp}\n\nbackend: {backend.name} {getattr(backend, 'model', '')}\n")
         f.write(f"baseline {args.metric}={base.metrics[args.metric]:g}, best {args.metric}={sign * best['score']:g}\n\n")

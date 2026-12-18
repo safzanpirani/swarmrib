@@ -109,7 +109,7 @@ async def main() -> None:
     if cut is None:
         raise SystemExit("no branch stated an assumption; try a larger --max-tokens")
     rewound = pick.rewind(cut)
-    print(f"rewinding branch {first.index(pick)} at char {cut}: …{pick.text[max(0, cut - 80):cut]!r}")
+    print(f"rewinding branch {first.index(pick)} at char {cut}: …{pick.text[max(0, cut - 80) : cut]!r}")
 
     # 3. fork again from inside that turn, each with a different boundary condition
     alts = rewound.fork(
@@ -135,7 +135,7 @@ async def main() -> None:
             f.write(f"\n### branch {i}: {LENSES[i % len(LENSES)]}\n\n{a.text}\n")
         f.write(f"\n## Rewound branch {first.index(pick)} at char {cut}\n\n{rewound.text}\n\n## Round 2\n")
         for i, a in enumerate(second):
-            f.write(f"\n### alternative {i}: {ALTERNATIVES[i % len(ALTERNATIVES)]}\n\n{a.messages()[-1]['content'][len(rewound.text):]}\n")
+            f.write(f"\n### alternative {i}: {ALTERNATIVES[i % len(ALTERNATIVES)]}\n\n{a.messages()[-1]['content'][len(rewound.text) :]}\n")
     print(f"report: {out}/report.md")
     await backend.aclose()
 
