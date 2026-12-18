@@ -39,7 +39,7 @@ SYSTEM = (
     "Reply with one line starting 'Idea:' and then the complete new file in a single fenced code block."
 )
 
-FENCE = re.compile(r"```[\w+-]*\n(.*?)```", re.S)
+FENCE = re.compile(r"```[\w+-]*\n(.*?)```", re.DOTALL)
 
 
 def extract(text: str) -> str | None:
@@ -82,10 +82,10 @@ async def main() -> None:
     history = []
 
     for d in range(args.depth):
-        asks = best["node"].fork(args.width, lambda i, n: n.add(f"\nThis attempt: try {DIRECTIONS[(d * args.width + i) % len(DIRECTIONS)]}."))
+        asks = best["node"].fork(args.width, lambda i, n, d=d: n.add(f"\nThis attempt: try {DIRECTIONS[(d * args.width + i) % len(DIRECTIONS)]}."))
         outs = await sr.gen(asks, max_tokens=args.max_tokens, temperature=0.8)
 
-        async def evaluate(i: int, out: sr.Node) -> dict:
+        async def evaluate(i: int, out: sr.Node, d=d, best=best) -> dict:
             code = extract(out.text)
             ws = best["ws"].fork(f"sr{stamp}-d{d}-{i}")
             if code is None:

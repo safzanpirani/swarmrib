@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .backends.base import Backend
@@ -42,7 +43,7 @@ class Usage:
 class Node:
     """One immutable span of context. Create nodes with `ctx()` and the methods below."""
 
-    __slots__ = ("tree", "parent", "role", "text", "partial", "id", "depth", "meta", "score", "usage", "alive")
+    __slots__ = ("alive", "depth", "id", "meta", "parent", "partial", "role", "score", "text", "tree", "usage")
     _immutable = frozenset(("tree", "parent", "role", "text", "partial", "id", "depth"))
 
     def __setattr__(self, name: str, value: Any) -> None:

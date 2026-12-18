@@ -47,12 +47,17 @@ ALTERNATIVES = [
 SYSTEM = "You are a systems researcher. Be concrete and brief. Name the functions you rely on."
 
 
+def read_text(path: str) -> str:
+    with open(path) as fh:
+        return fh.read()
+
+
 def default_corpus(limit: int) -> str:
     base = os.path.dirname(asyncio.__file__)
     files = [os.path.join(base, f) for f in ("base_events.py", "tasks.py", "events.py", "futures.py", "queues.py")]
     parts, size = [], 0
     for path in files:
-        text = open(path).read()
+        text = read_text(path)
         chunk = f"\n\n### FILE {os.path.basename(path)}\n{text}"
         parts.append(chunk[: max(0, limit - size)])
         size += len(parts[-1])
@@ -71,7 +76,7 @@ async def main() -> None:
     args = ap.parse_args()
 
     if args.corpus:
-        corpus = "".join(f"\n\n### FILE {p}\n{open(p).read()}" for f in args.corpus for p in glob.glob(f))[: args.corpus_chars]
+        corpus = "".join(f"\n\n### FILE {p}\n{read_text(p)}" for f in args.corpus for p in glob.glob(f))[: args.corpus_chars]
     else:
         corpus = default_corpus(args.corpus_chars)
 
@@ -94,7 +99,7 @@ async def main() -> None:
     first = await sr.gen(asks, max_tokens=args.max_tokens, temperature=0.7, warm_trunks=False)
     # score: did the branch state its premise after some grounding text?
     for a in first:
-        cut = a.find(r"^\W*Assumption:", flags=re.M | re.I)
+        cut = a.find(r"^\W*Assumption:", flags=re.MULTILINE | re.IGNORECASE)
         a.meta["cut"] = cut
         a.score = float(cut is not None and cut > 0)
 

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from typing import Iterable
 
 from .node import Usage
 
@@ -52,8 +52,7 @@ class Ledger:
 
     def dump(self, path: str) -> None:
         with open(path, "w") as f:
-            for e in self.entries:
-                f.write(json.dumps({"kind": e.kind, "node": e.node, **asdict(e.usage)}) + "\n")
+            f.writelines(json.dumps({"kind": e.kind, "node": e.node, **asdict(e.usage)}) + "\n" for e in self.entries)
 
     def __repr__(self) -> str:
         return self.summary()

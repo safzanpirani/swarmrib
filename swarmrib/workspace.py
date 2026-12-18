@@ -13,6 +13,7 @@ uncommitted edits included), else a plain copy of the folder.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -22,8 +23,8 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Any
 
-_METRIC = re.compile(r"^METRIC\s+([\w.µ-]+)=(\S+)\s*$", re.M)
-_ASI = re.compile(r"^ASI\s+([\w.µ-]+)=(.*)$", re.M)
+_METRIC = re.compile(r"^METRIC\s+([\w.µ-]+)=(\S+)\s*$", re.MULTILINE)
+_ASI = re.compile(r"^ASI\s+([\w.µ-]+)=(.*)$", re.MULTILINE)
 
 
 def parse_metrics(text: str) -> tuple[dict[str, float], dict[str, Any]]:
@@ -34,7 +35,7 @@ def parse_metrics(text: str) -> tuple[dict[str, float], dict[str, Any]]:
             v = float(value)
         except ValueError:
             continue
-        if v == v and v not in (float("inf"), float("-inf")):
+        if not math.isnan(v) and v not in (float("inf"), float("-inf")):
             metrics[name] = v
     asi: dict[str, Any] = {}
     for key, raw in _ASI.findall(text):
