@@ -62,13 +62,49 @@ reported 0 cached tokens on every fork: Strata reuses the KV cache only when a
 prompt extends the live conversation exactly, so any divergence recomputes the
 whole prompt (6.5 s per branch). The ledger makes that visible in one run.
 
+## Watch a run
+
+![swarmrib tui on a live fork_theories run](docs/tui.png)
+
+Pass `events="runs/x/events.jsonl"` to `ctx()` or set `SWARMRIB_EVENTS`.
+The log includes up to 20,000 characters of each prompt and reply span. Keep it
+private. Call `root.tree.events.close()` when the run ends. If you reuse a file,
+`swarmrib tui` and `swarmrib summary` show the latest run. The viewer tails the file:
+
+- **Left, the context tree.** Each span shows its role, first line and size;
+  how many requests served it whole from cache (green ⟲), partly (yellow ◑)
+  or recomputed it (red ↻); the cache bar of the request that produced it;
+  and its score. Collected branches are struck through (`d` hides them), a
+  span with a request in flight is marked ◐.
+- **Right, the highlighted span.** Its last three requests, the cache split
+  for the latest request with data, and a preview of its text.
+- **Bottom, the request log.** Prompt size, cache hit and output per request.
+- **Header.** Run totals and the spans with the most reuse. The ranking
+  multiplies span length by the number of whole or partial cache hits.
+
+Servers report how many prompt tokens were cached, not which ones, so the
+split is mapped onto the path in proportion to characters and labelled as an
+estimate. In the screenshot the 34K-token trunk shows ◑14 because llama.cpp
+reuses 512-token blocks and recomputed the tail of the trunk on each branch.
+
+```bash
+pip install 'swarmrib[tui] @ git+https://github.com/safzanpirani/swarmrib'
+swarmrib demo                        # paced offline run on the simulated backend, no server needed
+swarmrib tui runs/                   # newest events*.jsonl under runs/, live
+swarmrib summary runs/x/events.jsonl # totals and most reused spans, no TUI
+```
+
+Keys: `f` follow newest, `b` jump to best score, `d` hide collected, `e`/`c`
+expand or collapse, `q` quit.
+
 ## Install
 
 ```bash
 pip install git+https://github.com/safzanpirani/swarmrib
 ```
 
-Python 3.10+, one dependency (`httpx`).
+Python 3.10+, one dependency (`httpx`). The viewer needs the `tui` extra
+(`textual`).
 
 ## Backends
 

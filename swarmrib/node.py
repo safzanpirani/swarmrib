@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .backends.base import Backend
+    from .events import EventLog
     from .ledger import Ledger
 
 ROLES = ("system", "user", "assistant")
@@ -49,6 +50,8 @@ class Node:
     def __setattr__(self, name: str, value: Any) -> None:
         if name in self._immutable and hasattr(self, name):
             raise AttributeError(f"{name} is immutable")
+        if name == "score" and hasattr(self, "alive") and self.tree.events is not None and getattr(self, "score", None) != value:
+            self.tree.events.emit("score", id=self.id, score=value)
         object.__setattr__(self, name, value)
 
     def __delattr__(self, name: str) -> None:
@@ -191,6 +194,7 @@ class Tree:
 
     backend: Backend | None = None
     ledger: Ledger | None = None
+    events: EventLog | None = None
     _nodes: dict[str, Node] = field(default_factory=dict)
     _children: dict[str, list[Node]] = field(default_factory=dict)
     root: Node | None = None
@@ -200,15 +204,21 @@ class Tree:
         ancestor = node.parent
         while ancestor is not None and not ancestor.alive:
             ancestor.alive = True
+            if self.events is not None:
+                self.events.emit("revive", id=ancestor.id)
             ancestor = ancestor.parent
         found = self._nodes.get(node.id)
         if found is not None:
             if not found.alive:  # rebuilding a collected node revives it
                 found.alive = True
+                if self.events is not None:
+                    self.events.emit("revive", id=found.id)
             return found
         self._nodes[node.id] = node
         if node.parent is not None:
             self._children.setdefault(node.parent.id, []).append(node)
+        if self.events is not None:
+            self.events.node(node)
         return node
 
     def __len__(self) -> int:
@@ -243,20 +253,35 @@ class Tree:
                 raise ValueError("cannot collect nodes from another tree")
             if t is self.root:
                 raise ValueError("cannot collect the root")
-        dropped = 0
+        dropped: list[str] = []
         for t in targets:
             for n in [t, *t.descendants()]:
                 if n.alive:
                     n.alive = False
-                    dropped += 1
-        return dropped
+                    dropped.append(n.id)
+        if dropped and self.events is not None:
+            self.events.emit("gc", ids=dropped)
+        return len(dropped)
 
 
-def ctx(system: str = "", *, backend: Backend | None = None, ledger: Ledger | None = None) -> Node:
-    """Start a new context tree. Returns the root node (a system span, possibly empty)."""
+def ctx(
+    system: str = "",
+    *,
+    backend: Backend | None = None,
+    ledger: Ledger | None = None,
+    events: str | EventLog | None = None,
+) -> Node:
+    """Start a new context tree. Returns the root node (a system span, possibly empty).
+
+    `events` is a JSONL path (or an EventLog) that records every node, request and
+    score for `swarmrib tui`; it defaults to $SWARMRIB_EVENTS when that is set."""
+    from .events import open_events
     from .ledger import Ledger as _Ledger
 
-    tree = Tree(backend=backend, ledger=ledger or _Ledger())
+    log = open_events(events)
+    tree = Tree(backend=backend, ledger=ledger or _Ledger(), events=log)
+    if log is not None:
+        log.start(backend)
     root = Node(tree, None, "system", system)
     tree.root = tree._intern(root)
     return tree.root

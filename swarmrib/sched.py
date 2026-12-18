@@ -65,7 +65,16 @@ async def warm(node: Node, *, backend: Backend | None = None, kind: str = "warm"
     if target is None:
         return None
     b = _backend([node], backend)
-    usage = await b.warm(target)
+    log = target.tree.events
+    rid = log.request_start(kind, target) if log is not None else 0
+    try:
+        usage = await b.warm(target)
+    except BaseException as exc:
+        if log is not None:
+            log.request_end(rid, kind, target, usage=None, error=repr(exc))
+        raise
+    if log is not None:
+        log.request_end(rid, kind, target, usage=usage)
     if target.tree.ledger is not None:
         target.tree.ledger.record(kind, target.id, usage)
     return target
@@ -106,12 +115,22 @@ async def gen(
     out: list[Node | None] = [None] * len(requests)
     paths = {node.id: node.path() for node in dict.fromkeys(inputs)}
 
+    log = inputs[0].tree.events
+
     async def one(node: Node, slot: int) -> None:
         async with sem:
-            c = await b.generate(node, max_tokens=max_tokens, temperature=temperature, stop=stop)
-        child = node.assistant(c.text)
-        child.usage = c.usage
-        child.meta["finish"] = c.finish
+            rid = log.request_start("gen", node) if log is not None else 0
+            try:
+                c = await b.generate(node, max_tokens=max_tokens, temperature=temperature, stop=stop)
+                child = node.assistant(c.text)
+                child.usage = c.usage
+                child.meta["finish"] = c.finish
+            except BaseException as exc:
+                if log is not None:
+                    log.request_end(rid, "gen", node, usage=None, error=repr(exc))
+                raise
+        if log is not None:
+            log.request_end(rid, "gen", node, usage=c.usage, child=child)
         if node.tree.ledger is not None:
             node.tree.ledger.record("gen", node.id, c.usage)
         out[slot] = child

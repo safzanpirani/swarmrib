@@ -71,7 +71,8 @@ async def main() -> None:
     print(f"baseline {args.metric}={base.metrics[args.metric]:g}")
 
     backend = sr.from_env()
-    root = sr.ctx(SYSTEM, backend=backend)
+    out_dir = os.path.join("runs", f"autoresearch-{stamp}")
+    root = sr.ctx(SYSTEM, backend=backend, events=os.path.join(out_dir, "events.jsonl"))  # watch: swarmrib tui
     trunk = root.user(
         f"Goal: {args.goal}\nHarness: `{args.cmd}` prints METRIC {args.metric}=<value> "
         f"({'higher' if args.higher_is_better else 'lower'} is better) and fails on wrong results.\n"
@@ -129,10 +130,10 @@ async def main() -> None:
         for r in losers:
             r["ws"].drop()
 
+    root.tree.events.close()
     led = root.tree.ledger
     print(f"\nbest {args.metric}={sign * best['score']:g} (baseline {base.metrics[args.metric]:g})")
     print(led.summary())
-    out_dir = os.path.join("runs", f"autoresearch-{stamp}")
     os.makedirs(out_dir, exist_ok=True)
     led.dump(os.path.join(out_dir, "ledger.jsonl"))
     diff = "".join(

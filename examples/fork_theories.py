@@ -81,7 +81,9 @@ async def main() -> None:
         corpus = default_corpus(args.corpus_chars)
 
     backend = sr.from_env()
-    root = sr.ctx(SYSTEM, backend=backend)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    out = os.path.join("runs", f"fork-theories-{stamp}")
+    root = sr.ctx(SYSTEM, backend=backend, events=os.path.join(out, "events.jsonl"))  # watch: swarmrib tui
     trunk = root.user(f"Here is a codebase.\n{corpus}\n\n")
     t0 = time.monotonic()
     await sr.warm(trunk)
@@ -122,10 +124,9 @@ async def main() -> None:
     dropped = root.tree.gc([a for a in first if a is not pick])
     print(f"collected {dropped} nodes from abandoned branches")
 
+    root.tree.events.close()
     led = root.tree.ledger
     print(led.summary())
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    out = os.path.join("runs", f"fork-theories-{stamp}")
     os.makedirs(out, exist_ok=True)
     led.dump(os.path.join(out, "ledger.jsonl"))
     with open(os.path.join(out, "report.md"), "w") as f:

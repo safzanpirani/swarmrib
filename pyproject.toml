@@ -1,14 +1,18 @@
 [project]
 name = "swarmrib"
-version = "0.1.0"
-description = "An LLM context as a forkable, rewindable value: prefill once, fork N ways with the prompt cache warm, score, prune."
+version = "0.2.0"
+description = "An LLM context as a forkable, rewindable value: prefill once, fork N ways with the prompt cache warm, score, prune, and watch it in a TUI."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 dependencies = ["httpx>=0.27"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+tui = ["textual>=1.0"]
+dev = ["pytest>=8", "ruff>=0.6", "textual>=1.0"]
+
+[project.scripts]
+swarmrib = "swarmrib.cli:main"
 
 [build-system]
 requires = ["hatchling"]
