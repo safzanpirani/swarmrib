@@ -89,7 +89,7 @@ fn events_out_of_order_and_broken_lines_do_not_change_the_result() {
     let line = "{\"ev\":\"node\",\"id\":\"x\",\"text\":\"é\"}\n".as_bytes();
     let half = line.iter().position(|&b| b > 127).unwrap() + 1;
     assert!(read_events(&line[..half], &mut rest).is_empty());
-    assert_eq!(read_events(&line[half..], &mut rest)[0].text, "é");
+    assert_eq!(read_events(&line[half..], &mut rest)[0].text.as_ref(), "é");
     assert!(read_events(b"not json\n{\"ev\":1}\n", &mut rest).is_empty());
 }
 
@@ -98,7 +98,7 @@ fn only_the_newest_run_of_a_file_is_shown() {
     let mut two = events("{\"ev\":\"run\",\"t\":1}\n{\"ev\":\"node\",\"t\":1,\"id\":\"o\",\"text\":\"old\"}\n");
     two.extend(demo());
     let m = Model::fold(&two, f64::INFINITY);
-    assert!(m.nodes.iter().all(|n| n.text != "old"));
+    assert!(m.nodes.iter().all(|n| n.text.as_ref() != "old"));
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn a_file_nobody_writes_to_is_not_live() {
 #[test]
 fn no_size_and_no_moment_breaks_a_frame() {
     let last = demo().last().unwrap().t;
-    for (w, h) in [(1, 1), (5, 3), (20, 8), (40, 12), (59, 20), (61, 20), (90, 24), (160, 45), (300, 90)] {
+    for (w, h) in [(1, 1), (1, 40), (4, 40), (5, 3), (7, 20), (20, 8), (40, 12), (59, 20), (61, 20), (90, 24), (160, 45), (300, 90)] {
         for at in [0.0, 0.05, 3.0, 8.0, 25.0, 40.0, 500.0] {
             let mut a = app(demo());
             frame(&mut a, w, h, last);
@@ -223,6 +223,140 @@ fn many_branches_fit_at_half_height() {
         s += &format!("{{\"ev\":\"node\",\"t\":1,\"id\":\"u{i}\",\"parent\":\"u\",\"text\":\"try {i}\"}}\n{{\"ev\":\"req_start\",\"t\":1,\"rid\":{i},\"kind\":\"gen\",\"node\":\"u{i}\"}}\n");
         s += &format!("{{\"ev\":\"req_end\",\"t\":{},\"rid\":{i},\"kind\":\"gen\",\"node\":\"u{i}\"}}\n", 2 + i % 7);
     }
-    let out = frame(&mut app(events(&s)), 160, 70, 9.0);
+    let mut a = app(events(&s));
+    let out = frame(&mut a, 160, 70, 9.0);
     assert_eq!(out.lines().filter(|l| l.contains('▀')).count(), 33, "{out}");
+    // At half height the last branch occupies the top half of the final row.
+    frame(&mut a, 160, 20, 9.0);
+    click(&mut a, 30, 9);
+    assert_eq!(a.pick.request, Some(63));
+    a.feed(events("{\"ev\":\"run\",\"t\":10}\n"));
+    assert!(frame(&mut a, 160, 20, 10.0).contains("waiting for the first request"));
+    click(&mut a, 30, 9);
+    assert_eq!(a.pick.request, None);
+}
+
+fn click(a: &mut App, column: u16, row: u16) {
+    use ratatui::crossterm::event::*;
+    a.mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column, row, modifiers: KeyModifiers::NONE });
+}
+
+#[test]
+fn mouse_uses_the_painted_request_even_when_an_earlier_bar_overlaps() {
+    let mut a = app(events(
+        r#"{"ev":"run","t":0}
+{"ev":"req_start","rid":1,"kind":"warm","t":0}
+{"ev":"req_start","rid":2,"kind":"gen","t":2}
+{"ev":"req_end","rid":2,"kind":"gen","t":4}
+{"ev":"req_end","rid":1,"kind":"warm","t":10}
+"#,
+    ));
+    frame(&mut a, 160, 45, 10.0);
+    click(&mut a, 70, 3);
+    assert_eq!(a.pick.request, Some(1));
+    assert!(frame(&mut a, 160, 45, 10.0).contains("#2 wrote"));
+    a.replay();
+    click(&mut a, 70, 3); // A queued click before the next draw has no valid hit map.
+    assert_eq!(a.pick.request, Some(0));
+}
+
+#[test]
+fn a_backwards_clock_does_not_move_a_request_to_another_lane_in_replay() {
+    let mut a = app(events(
+        r#"{"ev":"run","t":10}
+{"ev":"req_start","rid":1,"kind":"gen","t":12}
+{"ev":"req_start","rid":2,"kind":"gen","t":11}
+{"ev":"req_end","rid":2,"kind":"gen","t":10}
+{"ev":"req_end","rid":1,"kind":"gen","t":NaN}
+"#,
+    ));
+    a.show_at(1.5);
+    assert_eq!(a.pick.request, None);
+    a.show_at(2.0);
+    assert!(frame(&mut a, 160, 45, 12.0).contains("1 running"));
+    assert_eq!(a.pick.request, Some(1));
+    let mut instant = app(events("{\"ev\":\"req_end\",\"t\":0,\"rid\":1}\n"));
+    instant.replay();
+    instant.tick(0.02);
+    assert!(!instant.moving(1.0));
+}
+
+#[test]
+fn a_failed_warmup_followed_by_generation_is_not_a_retry() {
+    let mut a = app(events(
+        r#"{"ev":"node","t":0,"id":"q","text":"question"}
+{"ev":"req_end","rid":1,"kind":"warm","node":"q","t":1,"error":"lost"}
+{"ev":"req_end","rid":2,"kind":"gen","node":"q","t":2}
+"#,
+    ));
+    let s = frame(&mut a, 160, 45, 2.0);
+    assert!(s.contains("1 failed") && !s.contains("sent again"), "{s}");
+}
+
+#[test]
+fn duplicate_answers_keep_the_previous_writer_as_the_origin_of_earlier_requests() {
+    let m = Model::fold(
+        &events(
+            r#"{"ev":"node","id":"q","text":"question"}
+{"ev":"node","id":"a","text":"answer","parent":"q"}
+{"ev":"req_end","rid":1,"node":"q","child":"a"}
+{"ev":"req_start","rid":2,"node":"a"}
+{"ev":"req_end","rid":3,"node":"q","child":"a"}
+{"ev":"req_start","rid":4,"node":"a"}
+"#,
+        ),
+        f64::INFINITY,
+    );
+    assert_eq!(m.nodes[1].made_by, Some(2));
+    assert_eq!(m.origin(1), Some(0));
+    assert_eq!(m.origin(3), Some(2));
+    let l = lanes(&m);
+    assert_eq!(l[1].requests, [0, 1]);
+    assert_eq!(l[2].requests, [2, 3]);
+}
+
+#[test]
+fn long_unicode_spans_and_extreme_counts_still_show_the_reply() {
+    let reply = "界".repeat(2500);
+    let mut a = app(events(&format!(
+        r#"{{"ev":"node","id":"q","text":"q","chars":18446744073709551615}}
+{{"ev":"node","id":"a","text":"{reply}","parent":"q","role":"assistant"}}
+{{"ev":"req_end","node":"q","rid":1,"kind":"gen","child":"a","usage":{{"prompt_tokens":18446744073709551615}}}}
+{{"ev":"req_end","node":"a","rid":2,"kind":"gen","usage":{{"prompt_tokens":18446744073709551615,"cached_tokens":18446744073709551615}}}}
+"#
+    )));
+    assert!(frame(&mut a, 160, 45, 0.0).lines().filter(|s| s.contains("界界")).count() > 3);
+}
+
+#[test]
+fn tail_follows_replacements_and_discards_the_previous_partial_line() {
+    use std::fs;
+    use std::io::Write;
+    let path = std::env::temp_dir().join(format!("swarmrib-view-{}-tail.jsonl", std::process::id()));
+    let mut source = crate::Source { path: path.clone(), ..Default::default() };
+    let mut a = app(vec![]);
+    let line = |rid| format!("{{\"ev\":\"req_end\",\"rid\":{rid},\"kind\":\"gen\"}}\n");
+    fs::write(&path, line(1)).unwrap();
+    source.read(&mut a).unwrap();
+    assert!(frame(&mut a, 160, 45, 0.0).contains("#1 wrote"));
+    fs::write(&path, line(2)).unwrap();
+    source.read(&mut a).unwrap();
+    assert!(frame(&mut a, 160, 45, 0.0).contains("#2 wrote"));
+    fs::write(&path, "{\"ev\":").unwrap();
+    source.read(&mut a).unwrap();
+    assert_eq!(a.pick.request, None);
+    let replacement = path.with_extension("replacement");
+    fs::write(&replacement, line(3)).unwrap();
+    fs::rename(&replacement, &path).unwrap();
+    source.read(&mut a).unwrap();
+    assert!(frame(&mut a, 160, 45, 0.0).contains("#3 wrote"));
+    fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(line(4).as_bytes()).unwrap();
+    source.read(&mut a).unwrap();
+    assert_eq!(a.pick.request, Some(1));
+    // A write that only moved the time of the file must not start the view again.
+    a.key(ratatui::crossterm::event::KeyCode::Left.into());
+    fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::SystemTime::UNIX_EPOCH).unwrap();
+    source.read(&mut a).unwrap();
+    fs::remove_file(path).unwrap();
+    assert_eq!(a.pick.request, Some(0));
 }

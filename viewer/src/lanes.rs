@@ -43,53 +43,53 @@ pub fn lanes(m: &Model) -> Vec<Lane> {
     for r in 0..m.requests.len() {
         next.entry(m.origin(r)).or_default().push(r);
     }
-    let mut out = vec![Lane { label: "trunk".into(), depth: 0, parent: None, requests: vec![], forked: m.start }];
-    follow(m, &next, None, 0, &mut out);
-    for l in &mut out {
-        l.requests.sort_by(|&a, &b| m.requests[a].from.total_cmp(&m.requests[b].from));
-    }
-    out
-}
-
-fn follow(m: &Model, next: &HashMap<Option<usize>, Vec<usize>>, from: Option<usize>, lane: usize, out: &mut Vec<Lane>) {
-    let mut from = from;
-    loop {
-        let Some(all) = next.get(&from) else { return };
-        let (warm, gens): (Vec<usize>, Vec<usize>) = all.iter().partition(|&&r| m.requests[r].warm());
-        out[lane].requests.extend(warm);
-        let forked = gens.iter().map(|&r| m.requests[r].from).fold(f64::INFINITY, f64::min);
-        let mut tries = tries(m, gens);
-        match tries.len() {
-            0 => return,
-            1 => {
-                from = tries[0].last().copied();
-                out[lane].requests.append(&mut tries[0]);
-            }
-            _ => {
-                let labels = labels(m, &tries);
-                for (requests, label) in tries.into_iter().zip(labels) {
-                    let last = requests.last().copied();
-                    out.push(Lane { label, depth: out[lane].depth + 1, parent: Some(lane), requests, forked });
-                    let here = out.len() - 1;
-                    follow(m, next, last, here, out);
+    let mut todo = vec![Lane { label: "trunk".into(), depth: 0, parent: None, requests: vec![], forked: m.start }];
+    let mut out = vec![];
+    while let Some(mut lane) = todo.pop() {
+        let mut from = lane.requests.last().copied();
+        while let Some(all) = next.get(&from) {
+            let (warm, gens): (Vec<usize>, Vec<usize>) = all.iter().partition(|&&r| m.requests[r].warm());
+            lane.requests.extend(warm);
+            let forked = gens.iter().map(|&r| m.requests[r].from).fold(f64::INFINITY, f64::min);
+            let mut branches = tries(m, gens);
+            match branches.len() {
+                0 => break,
+                1 => {
+                    from = branches[0].last().copied();
+                    lane.requests.append(&mut branches[0]);
                 }
-                return;
+                _ => {
+                    let labels = labels(m, &branches);
+                    for (requests, label) in branches.into_iter().zip(labels).rev() {
+                        todo.push(Lane { label, depth: lane.depth + 1, parent: Some(out.len()), requests, forked });
+                    }
+                    break;
+                }
             }
         }
+        lane.requests.sort_by(|&a, &b| m.requests[a].from.total_cmp(&m.requests[b].from));
+        out.push(lane);
     }
+    out
 }
 
 /// One entry per branch. A request that failed and was sent again stays one branch.
 fn tries(m: &Model, gens: Vec<usize>) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = vec![];
+    let mut failed: HashMap<usize, Vec<usize>> = HashMap::new();
     for r in gens {
-        let again = |t: &&mut Vec<usize>| {
-            let before = &m.requests[t[t.len() - 1]];
-            before.error.is_some() && before.node == m.requests[r].node && before.to.is_some_and(|t| t <= m.requests[r].from)
-        };
-        match out.iter_mut().find(again) {
-            Some(t) => t.push(r),
-            None => out.push(vec![r]),
+        let q = &m.requests[r];
+        let again = q.node.and_then(|n| failed.get_mut(&n)).and_then(|pending| {
+            let i = pending.iter().position(|&i| m.requests[*out[i].last().unwrap()].to.is_some_and(|t| t <= q.from))?;
+            Some(pending.swap_remove(i))
+        });
+        let i = again.unwrap_or_else(|| {
+            out.push(vec![]);
+            out.len() - 1
+        });
+        out[i].push(r);
+        if let Some(n) = q.node.filter(|_| q.error.is_some()) {
+            failed.entry(n).or_default().push(i);
         }
     }
     out
@@ -170,7 +170,8 @@ impl Axis {
         }
         let work: f64 = merged.iter().map(|(a, b)| b - a).sum();
         let most = (work * 0.06).max(1.0);
-        let end = merged.last().map_or(m.last, |l| l.1).max(m.start);
+        let end = merged.last().map_or(m.last, |l| l.1.max(m.last));
+        merged.push((end, end));
         let (mut bends, mut cuts, mut place, mut t) = (vec![(m.start, 0.0)], vec![], 0.0, m.start);
         for (a, b) in merged {
             if a - t > most {
@@ -182,31 +183,29 @@ impl Axis {
             bends.push((b, place));
             t = b;
         }
-        bends.push((end, place));
         let all = if place > 0.0 { place } else { 1.0 };
         bends.iter_mut().for_each(|b| b.1 /= all);
         Axis { bends, cuts }
     }
 
     pub fn place(&self, t: f64) -> f64 {
-        between(self.bends.iter().map(|&(t, x)| (t, x)), t)
+        self.between(t, |(t, x)| (t, x))
     }
 
     pub fn moment(&self, x: f64) -> f64 {
-        between(self.bends.iter().map(|&(t, x)| (x, t)), x)
+        self.between(x, |(t, x)| (x, t))
     }
-}
 
-fn between(points: impl Iterator<Item = (f64, f64)>, a: f64) -> f64 {
-    let mut before: Option<(f64, f64)> = None;
-    for (x, y) in points {
-        if a <= x {
-            return match before {
-                Some((x0, y0)) if x > x0 => y0 + (y - y0) * (a - x0) / (x - x0),
-                _ => y,
-            };
+    fn between(&self, a: f64, pair: impl Fn((f64, f64)) -> (f64, f64)) -> f64 {
+        let i = self.bends.partition_point(|&p| pair(p).0 < a);
+        if i == self.bends.len() {
+            return pair(self.bends[i - 1]).1;
         }
-        before = Some((x, y));
+        let (x, y) = pair(self.bends[i]);
+        if i == 0 {
+            return y;
+        }
+        let (x0, y0) = pair(self.bends[i - 1]);
+        y0 + (y - y0) * ((a - x0) / (x - x0))
     }
-    before.map_or(0.0, |b| b.1)
 }

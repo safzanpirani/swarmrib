@@ -72,12 +72,14 @@ pub struct App {
     part: Option<Model>,
     at: Option<f64>,
     playing: bool,
+    progress: f64,
     pub pick: Pick,
     follow: bool,
     hide: bool,
     scroll: u16,
     mouse: Option<(u16, u16)>,
-    lane_rows: Vec<(u16, usize)>,
+    lane_rows: Vec<Row>,
+    per_row: usize,
     strip: Rect,
     tree_rows: Vec<(u16, usize)>,
     tree: Rect,
@@ -98,12 +100,14 @@ impl App {
             part: None,
             at: None,
             playing: false,
+            progress: 0.0,
             pick: Pick::default(),
             follow: true,
             hide: false,
             scroll: 0,
             mouse: None,
             lane_rows: vec![],
+            per_row: 1,
             strip: Rect::ZERO,
             tree_rows: vec![],
             tree: Rect::ZERO,
@@ -111,14 +115,20 @@ impl App {
         }
     }
 
-    pub fn feed(&mut self, new: Vec<Event>) {
+    pub fn feed(&mut self, mut new: Vec<Event>) {
         if new.is_empty() {
             return;
         }
-        if new.iter().any(|e| e.ev == "run") {
-            self.pick = Pick::default();
-            self.follow = true;
-            self.stop_replay();
+        if let Some(first) = new.iter().rposition(|e| e.ev == "run") {
+            self.clear();
+            new.drain(..first);
+        }
+        // Keep every replay a prefix of the full run: its request and node
+        // indices must still match the lanes if the clock went backwards.
+        let mut last = self.events.last().map_or(new[0].t, |e| e.t);
+        for e in &mut new {
+            last = last.max(e.t);
+            e.t = last;
         }
         self.events.extend(new);
         self.full = Model::fold(&self.events, f64::INFINITY);
@@ -162,6 +172,8 @@ impl App {
 
     pub fn replay(&mut self) {
         self.playing = true;
+        self.progress = 0.0;
+        self.axis = Axis::new(&self.full, self.full.last);
         self.follow = true;
         self.at = Some(self.full.start);
         self.refold();
@@ -172,7 +184,12 @@ impl App {
     }
 
     fn refold(&mut self) {
-        self.part = self.at.map(|t| Model::fold(&self.events, t));
+        self.strip = Rect::ZERO;
+        self.tree = Rect::ZERO;
+        self.part = self.at.map(|t| {
+            let end = self.events.partition_point(|e| e.t <= t);
+            Model::fold(&self.events[..end], t)
+        });
         let m = self.m();
         if self.pick.request.is_some_and(|r| r >= m.requests.len()) || self.pick.node.is_some_and(|n| n >= m.nodes.len()) {
             self.pick = Pick::default();
@@ -186,12 +203,12 @@ impl App {
         let (true, Some(at)) = (self.playing, self.at) else {
             return;
         };
-        let x = self.axis.place(at) + dt / REPLAY;
-        if x >= 1.0 {
+        self.progress += dt / REPLAY;
+        if self.progress >= 1.0 || self.full.start == self.full.last {
             self.stop_replay();
             self.follow_newest();
         } else {
-            self.at = Some(self.axis.moment(x).max(at));
+            self.at = Some(self.axis.moment(self.progress).max(at));
             self.refold();
         }
     }
@@ -295,26 +312,31 @@ impl App {
         if !self.strip.contains((x, y).into()) {
             return None;
         }
-        let m = self.m();
-        let at = |t: f64| self.strip.x as f64 + self.axis.place(t) * self.strip.width as f64;
-        let x = x as f64 + 0.5;
-        self.lane_rows
-            .iter()
-            .filter(|(row, _)| *row == y)
-            .flat_map(|&(_, l)| self.lanes[l].requests.iter())
-            .filter_map(|&r| {
-                let q = m.requests.get(r)?;
-                let (a, b) = (at(q.from), at(q.to.unwrap_or(f64::MAX)).max(at(q.from) + 1.0));
-                Some((r, (a - x).max(x - b).max(0.0)))
-            })
-            .filter(|(_, far)| *far <= 2.0)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(r, _)| r)
+        let first = (y - self.strip.y) as usize * self.per_row;
+        let rows = self.lane_rows.get(first..)?.iter().take(self.per_row);
+        let x = (x - self.strip.x) as usize;
+        // Use exactly the rounded, separated and possibly overwritten bars
+        // we painted. A terminal mouse reports a cell, not a half-cell.
+        for d in 0..=2 {
+            for (cells, _) in rows.clone() {
+                for col in [x.wrapping_sub(d), x + d] {
+                    if let Some(Some((r, _))) = cells.get(col) {
+                        return Some(*r);
+                    }
+                }
+            }
+        }
+        None
     }
 
     pub fn draw(&mut self, f: &mut Frame, now: f64) {
         let area = f.area();
         f.buffer_mut().set_style(area, Style::new().bg(BG).fg(TEXT));
+        self.strip = Rect::ZERO;
+        self.tree = Rect::ZERO;
+        if area.width < 7 || area.height < 3 {
+            return;
+        }
         self.axis = Axis::new(&self.full, if self.live(now) { now } else { self.full.last });
         if self.full.requests.is_empty() {
             let wait = format!("{} waiting for the first request in {}", self.spin(0), self.file);
@@ -368,8 +390,16 @@ impl App {
         let until = self.until(now);
         let open = m.requests.iter().filter(|r| r.to.is_none()).count();
         let failed = m.requests.iter().filter(|r| r.error.is_some()).count();
-        // A branch that stopped with an error; the other failures were sent again.
-        let lost = self.lanes.iter().filter(|l| self.stopped(l)).count();
+        let retried = self
+            .lanes
+            .iter()
+            .flat_map(|l| l.requests.windows(2))
+            .filter(|pair| {
+                let (Some(a), Some(b)) = (m.requests.get(pair[0]), m.requests.get(pair[1])) else { return false };
+                a.error.is_some() && a.node.is_some() && a.node == b.node && a.kind == b.kind && a.to.is_some_and(|t| t <= b.from)
+            })
+            .count();
+        let lost = failed - retried;
         let branches = self.lanes.iter().skip(1).filter(|l| l.requests.iter().any(|&r| r < m.requests.len())).count();
         let mut out: Vec<Vec<Span>> = vec![];
         let mut first = vec![Span::raw(format!("{branches} branch{}", if branches == 1 { "" } else { "es" }))];
@@ -401,8 +431,11 @@ impl App {
             let side = work / wall;
             out.push(vec![Span::raw(if side < 1.05 { "one at a time".into() } else { format!("{side:.1} at a time") })]);
         }
-        let (prompt, cached) =
-            m.requests.iter().filter_map(|r| r.usage.as_ref()).fold((0, 0), |a, u| (a.0 + u.prompt_tokens, a.1 + u.cached_tokens));
+        let (prompt, cached) = m
+            .requests
+            .iter()
+            .filter_map(|r| r.usage.as_ref())
+            .fold((0u64, 0u64), |a, u| (a.0.saturating_add(u.prompt_tokens), a.1.saturating_add(u.cached_tokens)));
         if prompt > 0 {
             out.push(vec![Span::raw(format!("{:.0}% of {} tokens from cache", cached as f64 * 100.0 / prompt as f64, count(prompt)))]);
         }
@@ -474,7 +507,7 @@ impl App {
     }
 
     fn draw_strip(&mut self, f: &mut Frame, area: Rect, now: f64) {
-        if area.height < 4 {
+        if area.height < 4 || area.width < 3 {
             self.strip = Rect::ZERO;
             return;
         }
@@ -492,17 +525,19 @@ impl App {
             Rect { x: area.x + left + 2, y: area.y, width: (area.width - left - right).saturating_sub(3).max(1), height: rows as u16 };
         let width = strip.width as usize;
         let hover = self.mouse.filter(|&(x, y)| strip.contains((x, y).into()));
-        let over = hover.and_then(|h| self.request_at(h));
         self.strip = strip;
-        self.lane_rows.clear();
         let picked = self.pick.request.and_then(|r| self.lane_of(r));
-        let lit = over.and_then(|r| self.lane_of(r));
         let per = if dense { 2 } else { 1 };
         // More lanes than fit even at half height: keep the newest or the picked one in sight.
         let first = match picked {
             Some(l) if self.lanes.len() > rows * per => (l / per).saturating_sub(rows / 2).min(self.lanes.len().div_ceil(per) - rows) * per,
             _ => 0,
         };
+        self.per_row = per;
+        let end = (first + rows * per).min(self.lanes.len());
+        self.lane_rows = (first..end).map(|lane| self.cells(lane, width, until)).collect();
+        let over = hover.and_then(|h| self.request_at(h));
+        let lit = over.and_then(|r| self.lane_of(r));
         let shade = |app: &App, lane: usize, cell: Option<(usize, Sort)>, col: usize| -> Option<Color> {
             let (r, sort) = cell?;
             let mut c = color(sort);
@@ -525,9 +560,9 @@ impl App {
         if dense {
             for y in 0..rows {
                 let at = first + y * 2;
-                let two = [at, at + 1].map(|l| (l < self.lanes.len()).then(|| (l, self.cells(l, width, until))));
+                let two = [at, at + 1].map(|l| self.lane_rows.get(l - first).map(|row| (l, row)));
                 for x in 0..width {
-                    let tone = |half: &Option<(usize, Row)>| {
+                    let tone = |half: &Option<(usize, &Row)>| {
                         let (l, (cells, span)) = half.as_ref()?;
                         // Neighbouring branches of one colour stay apart by a slightly darker tone.
                         let c = shade(self, *l, cells[x], x).map(|c| if l % 2 == 1 { mix(c, BG, 0.18) } else { c });
@@ -539,16 +574,12 @@ impl App {
                         cell.set_symbol("▀").set_fg(up.unwrap_or(BG)).set_bg(down.unwrap_or(BG));
                     }
                 }
-                for l in two.iter().flatten() {
-                    self.lane_rows.push((strip.y + y as u16, l.0));
-                }
             }
         } else {
             let mut hooks: HashMap<usize, u16> = HashMap::new();
             for lane in 0..self.lanes.len() {
                 let y = strip.y + lane as u16;
-                self.lane_rows.push((y, lane));
-                let (cells, span) = self.cells(lane, width, until);
+                let (cells, span) = &self.lane_rows[lane];
                 let l = &self.lanes[lane];
                 let quiet = lit.is_some_and(|x| x != lane);
                 let line = if quiet { mix(LINE, BG, 0.5) } else { LINE };
@@ -558,13 +589,11 @@ impl App {
                     let top = hooks.entry(l.parent.unwrap()).or_insert(strip.y + l.parent.unwrap() as u16 + 1);
                     for y in *top..y {
                         let cell = &mut f.buffer_mut()[(x, y)];
-                        let through = match cell.symbol() {
-                            "╰" => "├",
-                            " " => "│",
-                            s => s,
-                        }
-                        .to_string();
-                        cell.set_symbol(&through).set_fg(SOFT_LINE);
+                        match cell.symbol() {
+                            "╰" => cell.set_symbol("├").set_fg(SOFT_LINE),
+                            " " => cell.set_symbol("│").set_fg(SOFT_LINE),
+                            _ => continue,
+                        };
                     }
                     *top = y;
                     f.buffer_mut()[(x, y)].set_symbol("╰").set_fg(SOFT_LINE);
@@ -665,9 +694,9 @@ impl App {
         while t <= all && step > 0.0 {
             let x = (self.axis.place(self.full.start + t) * width) as u16;
             let s = clock(t);
-            if x >= free && x + s.len() as u16 <= strip.width {
+            if x >= free && s.len() <= strip.width.saturating_sub(x) as usize {
                 put(f, strip.x + x, &s, FAINT);
-                free = x + s.len() as u16 + 4;
+                free = (x + s.len() as u16).saturating_add(4);
             }
             t += step;
         }
@@ -749,7 +778,7 @@ impl App {
             let words = Line::from(vec![
                 Span::raw(indent),
                 Span::styled(format!("{letter} "), Style::new().fg(if n.alive { tone } else { FAINT }).bold()),
-                Span::styled(cut(&row.label, room), ink),
+                Span::styled(cut(&row.label(n), room), ink),
             ]);
             f.render_widget(Paragraph::new(words), line);
             f.render_widget(Paragraph::new(end).alignment(Alignment::Right), line);
@@ -776,7 +805,7 @@ impl App {
                         Split::Partly => (mix(color(Sort::Cached), color(Sort::Fresh), 0.5), "partly"),
                         Split::Fresh => (color(Sort::Fresh), "new"),
                     };
-                    let bar = (n.chars * 14).div_ceil(most).clamp(1, 14);
+                    let bar = ((n.chars as u128 * 14).div_ceil(most as u128) as usize).clamp(1, 14);
                     out.push(Line::from(vec![
                         Span::styled("▆".repeat(bar), Style::new().fg(tone)),
                         Span::raw(" ".repeat(15 - bar)),
@@ -795,11 +824,8 @@ impl App {
                 Span::styled(format!("  {} characters{state}", count(n.chars as u64)), SOFT),
             ]);
             out.push(who);
-            let most = 6000;
-            out.extend(n.text.lines().scan(0, |sum, l| {
-                *sum += l.len();
-                (*sum < most).then(|| Line::raw(l.replace('\t', "    ")))
-            }));
+            let text = &n.text[..n.text.floor_char_boundary(6000)];
+            out.extend(text.lines().map(|l| Line::raw(l.replace('\t', "    "))));
         }
         f.render_widget(Paragraph::new(out).wrap(Wrap { trim: false }).scroll((self.scroll, 0)), area);
     }
@@ -875,19 +901,32 @@ const SOFT_LINE: Color = Color::Rgb(110, 108, 106);
 pub struct TreeRow {
     pub node: usize,
     pub depth: usize,
-    pub label: String,
+    skip: usize,
+}
+
+impl TreeRow {
+    fn label(&self, node: &Node) -> String {
+        let text = one_line(&node.text);
+        if self.skip > 0 && self.skip < text.len() {
+            format!("… {}", &text[self.skip..])
+        } else {
+            text
+        }
+    }
 }
 
 /// The context tree, indented only where it forks.
 pub fn tree_rows(m: &Model, hide: bool) -> Vec<TreeRow> {
     let kept = |i: usize| !hide || keeps(m, i);
-    let mut out = vec![];
+    let mut out = Vec::with_capacity(m.nodes.len());
     let mut todo: Vec<(usize, usize, usize)> =
         (0..m.nodes.len()).rev().filter(|&i| m.nodes[i].parent.is_none() && kept(i)).map(|i| (i, 0, 0)).collect();
     while let Some((i, depth, skip)) = todo.pop() {
-        let text = one_line(&m.nodes[i].text);
-        let label = if skip > 0 && skip < text.len() { format!("… {}", &text[skip..]) } else { text };
-        out.push(TreeRow { node: i, depth, label });
+        out.push(TreeRow { node: i, depth, skip });
+        if m.nodes[i].children.len() <= 1 {
+            todo.extend(m.nodes[i].children.iter().copied().filter(|&c| kept(c)).map(|c| (c, depth, 0)));
+            continue;
+        }
         let below: Vec<usize> = m.nodes[i].children.iter().copied().filter(|&c| kept(c)).collect();
         let forks = below.len() > 1;
         let texts: Vec<String> = below.iter().map(|&c| one_line(&m.nodes[c].text)).collect();

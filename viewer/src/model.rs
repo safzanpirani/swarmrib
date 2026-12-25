@@ -5,6 +5,7 @@
 
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(default)]
@@ -33,7 +34,7 @@ pub struct Event {
     pub role: String,
     pub partial: bool,
     pub chars: usize,
-    pub text: String,
+    pub text: Rc<str>,
     pub rid: u64,
     pub kind: String,
     pub node: Option<String>,
@@ -50,7 +51,7 @@ pub struct Node {
     pub role: String,
     pub partial: bool,
     pub chars: usize,
-    pub text: String,
+    pub text: Rc<str>,
     pub children: Vec<usize>,
     pub alive: bool,
     pub score: Option<f64>,
@@ -104,17 +105,17 @@ impl Model {
 
         // Threads write the stream, so a node can arrive after its child or its request.
         let mut at: HashMap<&str, usize> = HashMap::new();
+        let mut parents = vec![];
         for e in shown().filter(|e| e.ev == "node") {
             let Some(id) = e.id.as_deref() else { continue };
-            if at.contains_key(id) {
-                continue;
-            }
-            at.insert(id, m.nodes.len());
+            let std::collections::hash_map::Entry::Vacant(entry) = at.entry(id) else { continue };
+            entry.insert(m.nodes.len());
+            parents.push(e.parent.as_deref());
             m.nodes.push(Node {
                 parent: None,
                 role: e.role.clone(),
                 partial: e.partial,
-                chars: e.chars,
+                chars: if e.chars == 0 { e.text.chars().count() } else { e.chars },
                 text: e.text.clone(),
                 children: vec![],
                 alive: true,
@@ -122,14 +123,11 @@ impl Model {
                 made_by: None,
             });
         }
-        for e in shown().filter(|e| e.ev == "node") {
-            let (Some(id), Some(parent)) = (e.id.as_deref(), e.parent.as_deref()) else {
+        for (i, parent) in parents.into_iter().enumerate() {
+            let Some(&p) = parent.and_then(|id| at.get(id)) else {
                 continue;
             };
-            let (i, Some(&p)) = (at[id], at.get(parent)) else {
-                continue;
-            };
-            if m.nodes[i].parent.is_none() && i != p {
+            if i != p {
                 m.nodes[i].parent = Some(p);
                 m.nodes[p].children.push(i);
             }
@@ -160,12 +158,12 @@ impl Model {
                     });
                     if e.ev == "req_end" && m.requests[i].to.is_none() {
                         let r = &mut m.requests[i];
-                        r.to = Some(e.t);
+                        r.to = Some(e.t.max(r.from));
                         r.child = find(&e.child);
                         r.usage = e.usage.clone();
                         r.error = e.error.clone();
-                        if let Some(c) = r.child {
-                            m.nodes[c].made_by.get_or_insert(i);
+                        if let Some(c) = r.child.filter(|_| !r.warm() && r.error.is_none()) {
+                            m.nodes[c].made_by = Some(i);
                         }
                     }
                 }
@@ -201,19 +199,32 @@ impl Model {
 
     /// The request whose answer this request goes on from.
     pub fn origin(&self, r: usize) -> Option<usize> {
-        let path = self.path(self.requests[r].node?);
-        path.iter().rev().find_map(|&i| self.writer(i)).filter(|&q| q != r)
+        let mut node = self.requests[r].node?;
+        // A later request may have produced the same interned answer. Only an
+        // earlier writer can be the parent, even in a damaged or cyclic log.
+        for _ in 0..self.nodes.len() {
+            if let Some(q) = self.writer(node, r) {
+                return Some(q);
+            }
+            node = self.nodes[node].parent?;
+        }
+        None
     }
 
     /// The request that wrote a node. A cut-off copy of an answer (a rewind) counts as that answer.
-    fn writer(&self, i: usize) -> Option<usize> {
+    fn writer(&self, i: usize, before: usize) -> Option<usize> {
         let n = &self.nodes[i];
         if n.made_by.is_some() || !n.partial {
-            return n.made_by;
+            let q = n.made_by?;
+            return if q < before {
+                Some(q)
+            } else {
+                self.requests[..before].iter().rposition(|r| r.child == Some(i) && !r.warm() && r.error.is_none())
+            };
         }
         self.nodes[n.parent?].children.iter().filter(|&&s| s != i).find_map(|&s| {
             let s = &self.nodes[s];
-            s.made_by.filter(|_| !n.text.is_empty() && s.text.starts_with(&n.text))
+            s.made_by.filter(|&q| q < before && !n.text.is_empty() && s.text.starts_with(n.text.as_ref()))
         })
     }
 
@@ -229,14 +240,14 @@ impl Model {
         }
         let path = self.path(node);
         let total: u128 = path.iter().map(|&i| self.nodes[i].chars as u128).sum();
-        let (prompt, edge) = (u.prompt_tokens as u128, u.cached_tokens as u128 * total);
+        let (prompt, edge) = (u.prompt_tokens as u128, (u.cached_tokens as u128).saturating_mul(total));
         let mut pos = 0u128;
         path.into_iter()
             .map(|i| {
                 let end = pos + self.nodes[i].chars as u128;
-                let s = if edge > 0 && end * prompt <= edge {
+                let s = if edge > 0 && end.saturating_mul(prompt) <= edge {
                     Split::Reused
-                } else if pos * prompt < edge {
+                } else if pos.saturating_mul(prompt) < edge {
                     Split::Partly
                 } else {
                     Split::Fresh
@@ -262,6 +273,11 @@ pub fn read_events(bytes: &[u8], rest: &mut Vec<u8>) -> Vec<Event> {
     let Some(end) = rest.iter().rposition(|&b| b == b'\n') else {
         return vec![];
     };
-    let lines: Vec<u8> = rest.drain(..=end).collect();
-    lines.split(|&b| b == b'\n').filter_map(|l| serde_json::from_slice(l).ok()).collect()
+    let events = rest[..=end]
+        .split(|&b| b == b'\n')
+        .filter_map(|l| serde_json::from_slice::<Event>(l).ok())
+        .filter(|e| e.t.abs() <= u64::MAX as f64)
+        .collect();
+    rest.drain(..=end);
+    events
 }

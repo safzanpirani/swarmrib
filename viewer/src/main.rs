@@ -50,14 +50,23 @@ fn run() -> Result<(), String> {
             "--print" => {
                 let v = value()?;
                 let size = v.split_once('x').and_then(|(w, h)| Some((w.parse::<u16>().ok()?, h.parse::<u16>().ok()?)));
+                if size.is_some_and(|(w, h)| u32::from(w) * u32::from(h) > 1_000_000) {
+                    return Err("--print: the frame exceeds one million cells".into());
+                }
                 print = Some(size.filter(|s| s.0 > 0 && s.1 > 0).ok_or_else(|| format!("--print {v}: write it as 160x45"))?);
             }
-            "--at" => at = Some(value()?.parse::<f64>().map_err(|e| format!("--at: {e}"))?),
+            "--at" => {
+                let t = value()?.parse::<f64>().map_err(|e| format!("--at: {e}"))?;
+                if !t.is_finite() {
+                    return Err("--at needs a finite number of seconds".into());
+                }
+                at = Some(t);
+            }
             _ if a.starts_with('-') => return Err(format!("unknown option {a}\n{HELP}")),
             _ => path = Some(PathBuf::from(a)),
         }
     }
-    let mut source = if demo { None } else { Some(Source { path: find(path)?, file: None, at: 0, rest: vec![] }) };
+    let mut source = if demo { None } else { Some(Source { path: find(path)?, ..Default::default() }) };
     let mut app = App::new(source.as_ref().map_or("demo".into(), |s| s.path.display().to_string()));
     match &mut source {
         Some(s) => s.read(&mut app).map_err(|e| e.to_string())?,
@@ -74,12 +83,23 @@ fn run() -> Result<(), String> {
     if demo {
         app.replay();
     }
-    let mut terminal = ratatui::try_init().map_err(|e| e.to_string())?;
+    let mut terminal = ratatui::try_init().map_err(|e| {
+        // try_init can fail after enabling raw mode or entering the alternate screen.
+        ratatui::restore();
+        e.to_string()
+    })?;
+    let _guard = RestoreTerminal;
     let _ = execute!(io::stdout(), EnableMouseCapture);
-    let end = watch(&mut terminal, &mut app, source);
-    let _ = execute!(io::stdout(), DisableMouseCapture);
-    ratatui::restore();
-    end.map_err(|e| e.to_string())
+    watch(&mut terminal, &mut app, source).map_err(|e| e.to_string())
+}
+
+struct RestoreTerminal;
+
+impl Drop for RestoreTerminal {
+    fn drop(&mut self) {
+        let _ = execute!(io::stdout(), DisableMouseCapture);
+        ratatui::restore();
+    }
 }
 
 fn watch(terminal: &mut ratatui::DefaultTerminal, app: &mut App, mut source: Option<Source>) -> io::Result<()> {
@@ -108,9 +128,11 @@ fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
+#[derive(Default)]
 struct Source {
     path: PathBuf,
-    file: Option<File>,
+    /// The last bytes read: they show whether the file was rewritten.
+    tail: Vec<u8>,
     at: u64,
     rest: Vec<u8>,
 }
@@ -118,25 +140,32 @@ struct Source {
 impl Source {
     /// Reads what the run has added. The file may not exist yet.
     fn read(&mut self, app: &mut App) -> io::Result<()> {
-        if self.file.is_none() {
-            match File::open(&self.path) {
-                Ok(f) => self.file = Some(f),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-                Err(e) => return Err(e),
-            }
-        }
-        let file = self.file.as_mut().unwrap();
-        let size = file.metadata()?.len();
-        if size < self.at {
-            // Started again in the same file.
-            (self.at, self.rest) = (0, vec![]);
+        // Reopen by name so an atomic replacement doesn't strand us on the old inode.
+        let mut file = match File::open(&self.path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let meta = file.metadata()?;
+        // A truncate and rewrite between polls can leave a *longer* file.
+        // Check the seam before treating the new bytes as an append.
+        let mut seam = [0; 256];
+        let previous = &mut seam[..self.tail.len()];
+        file.seek(SeekFrom::Start(self.at - previous.len() as u64))?;
+        if meta.len() < self.at || file.read_exact(previous).is_err() || previous != self.tail.as_slice() {
+            file.rewind()?;
+            self.at = 0;
+            self.tail.clear();
+            self.rest.clear();
             app.clear();
         }
-        if size > self.at {
+        if meta.len() > self.at {
             let mut new = vec![];
-            file.seek(SeekFrom::Start(self.at))?;
             file.read_to_end(&mut new)?;
             self.at += new.len() as u64;
+            let keep = seam.len().saturating_sub(new.len());
+            self.tail.drain(..self.tail.len().saturating_sub(keep));
+            self.tail.extend_from_slice(&new[new.len().saturating_sub(seam.len())..]);
             app.feed(read_events(&new, &mut self.rest));
         }
         Ok(())
