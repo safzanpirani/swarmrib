@@ -1,0 +1,267 @@
+//! A swarmrib event stream folded into nodes and requests.
+//!
+//! The stream is append-only JSONL (`swarmrib/events.py`). It is folded from the start each time:
+//! a replay is the same fold, stopped at an earlier moment.
+
+use serde::Deserialize;
+use std::collections::HashMap;
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Usage {
+    pub prompt_tokens: u64,
+    pub cached_tokens: u64,
+    pub output_tokens: u64,
+}
+
+impl Usage {
+    /// Share of the prompt that came from cache.
+    pub fn hit(&self) -> Option<f64> {
+        (self.prompt_tokens > 0).then(|| self.cached_tokens as f64 / self.prompt_tokens as f64)
+    }
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Event {
+    pub ev: String,
+    pub t: f64,
+    pub backend: Option<String>,
+    pub model: Option<String>,
+    pub id: Option<String>,
+    pub parent: Option<String>,
+    pub role: String,
+    pub partial: bool,
+    pub chars: usize,
+    pub text: String,
+    pub rid: u64,
+    pub kind: String,
+    pub node: Option<String>,
+    pub child: Option<String>,
+    pub usage: Option<Usage>,
+    pub error: Option<String>,
+    pub score: Option<f64>,
+    pub ids: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub parent: Option<usize>,
+    pub role: String,
+    pub partial: bool,
+    pub chars: usize,
+    pub text: String,
+    pub children: Vec<usize>,
+    pub alive: bool,
+    pub score: Option<f64>,
+    /// The request that wrote this node.
+    pub made_by: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub rid: u64,
+    pub kind: String,
+    pub node: Option<usize>,
+    pub from: f64,
+    pub to: Option<f64>,
+    pub child: Option<usize>,
+    pub usage: Option<Usage>,
+    pub error: Option<String>,
+}
+
+impl Request {
+    pub fn warm(&self) -> bool {
+        self.kind == "warm"
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Split {
+    Reused,
+    Partly,
+    Fresh,
+}
+
+#[derive(Default, Debug)]
+pub struct Model {
+    pub backend: String,
+    pub model: String,
+    pub start: f64,
+    pub last: f64,
+    pub nodes: Vec<Node>,
+    pub requests: Vec<Request>,
+}
+
+impl Model {
+    /// Folds the newest run in `events`, up to the moment `until`.
+    pub fn fold(events: &[Event], until: f64) -> Model {
+        let first = events.iter().rposition(|e| e.ev == "run").unwrap_or(0);
+        let run = &events[first..];
+        let mut m = Model { start: run.first().map_or(0.0, |e| e.t), ..Default::default() };
+        m.last = m.start;
+        let shown = || run.iter().filter(|e| e.t <= until);
+
+        // Threads write the stream, so a node can arrive after its child or its request.
+        let mut at: HashMap<&str, usize> = HashMap::new();
+        for e in shown().filter(|e| e.ev == "node") {
+            let Some(id) = e.id.as_deref() else { continue };
+            if at.contains_key(id) {
+                continue;
+            }
+            at.insert(id, m.nodes.len());
+            m.nodes.push(Node {
+                parent: None,
+                role: e.role.clone(),
+                partial: e.partial,
+                chars: e.chars,
+                text: e.text.clone(),
+                children: vec![],
+                alive: true,
+                score: None,
+                made_by: None,
+            });
+        }
+        for e in shown().filter(|e| e.ev == "node") {
+            let (Some(id), Some(parent)) = (e.id.as_deref(), e.parent.as_deref()) else {
+                continue;
+            };
+            let (i, Some(&p)) = (at[id], at.get(parent)) else {
+                continue;
+            };
+            if m.nodes[i].parent.is_none() && i != p {
+                m.nodes[i].parent = Some(p);
+                m.nodes[p].children.push(i);
+            }
+        }
+
+        let mut open: HashMap<u64, usize> = HashMap::new();
+        let find = |id: &Option<String>| id.as_deref().and_then(|id| at.get(id).copied());
+        for e in shown() {
+            m.last = m.last.max(e.t);
+            match e.ev.as_str() {
+                "run" => {
+                    m.backend = e.backend.clone().unwrap_or_default();
+                    m.model = e.model.clone().unwrap_or_default();
+                }
+                "req_start" | "req_end" => {
+                    let i = *open.entry(e.rid).or_insert_with(|| {
+                        m.requests.push(Request {
+                            rid: e.rid,
+                            kind: e.kind.clone(),
+                            node: find(&e.node),
+                            from: e.t,
+                            to: None,
+                            child: None,
+                            usage: None,
+                            error: None,
+                        });
+                        m.requests.len() - 1
+                    });
+                    if e.ev == "req_end" && m.requests[i].to.is_none() {
+                        let r = &mut m.requests[i];
+                        r.to = Some(e.t);
+                        r.child = find(&e.child);
+                        r.usage = e.usage.clone();
+                        r.error = e.error.clone();
+                        if let Some(c) = r.child {
+                            m.nodes[c].made_by.get_or_insert(i);
+                        }
+                    }
+                }
+                "score" => {
+                    if let Some(i) = find(&e.id) {
+                        m.nodes[i].score = e.score;
+                    }
+                }
+                "gc" => e.ids.iter().filter_map(|id| at.get(id.as_str())).for_each(|&i| m.nodes[i].alive = false),
+                "revive" => {
+                    if let Some(i) = find(&e.id) {
+                        m.nodes[i].alive = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        m
+    }
+
+    /// The nodes from the root down to `node`: the context a request at `node` sends.
+    pub fn path(&self, node: usize) -> Vec<usize> {
+        let mut out = vec![node];
+        while let Some(p) = self.nodes[*out.last().unwrap()].parent {
+            if out.len() > self.nodes.len() {
+                break; // a damaged file can hold a circle
+            }
+            out.push(p);
+        }
+        out.reverse();
+        out
+    }
+
+    /// The request whose answer this request goes on from.
+    pub fn origin(&self, r: usize) -> Option<usize> {
+        let path = self.path(self.requests[r].node?);
+        path.iter().rev().find_map(|&i| self.writer(i)).filter(|&q| q != r)
+    }
+
+    /// The request that wrote a node. A cut-off copy of an answer (a rewind) counts as that answer.
+    fn writer(&self, i: usize) -> Option<usize> {
+        let n = &self.nodes[i];
+        if n.made_by.is_some() || !n.partial {
+            return n.made_by;
+        }
+        self.nodes[n.parent?].children.iter().filter(|&&s| s != i).find_map(|&s| {
+            let s = &self.nodes[s];
+            s.made_by.filter(|_| !n.text.is_empty() && s.text.starts_with(&n.text))
+        })
+    }
+
+    /// Which part of the context came from cache. Servers report a token count only, so this
+    /// spreads it over the context by characters: an estimate.
+    pub fn split(&self, r: usize) -> Vec<(usize, Split)> {
+        let r = &self.requests[r];
+        let (Some(node), Some(u)) = (r.node, &r.usage) else {
+            return vec![];
+        };
+        if u.prompt_tokens == 0 {
+            return vec![];
+        }
+        let path = self.path(node);
+        let total: u128 = path.iter().map(|&i| self.nodes[i].chars as u128).sum();
+        let (prompt, edge) = (u.prompt_tokens as u128, u.cached_tokens as u128 * total);
+        let mut pos = 0u128;
+        path.into_iter()
+            .map(|i| {
+                let end = pos + self.nodes[i].chars as u128;
+                let s = if edge > 0 && end * prompt <= edge {
+                    Split::Reused
+                } else if pos * prompt < edge {
+                    Split::Partly
+                } else {
+                    Split::Fresh
+                };
+                pos = end;
+                (i, s)
+            })
+            .collect()
+    }
+
+    /// The node with the best score, unless several share it.
+    pub fn best(&self) -> Option<usize> {
+        (0..self.nodes.len())
+            .filter(|&i| self.nodes[i].score.is_some_and(f64::is_finite))
+            .max_by(|&a, &b| self.nodes[a].score.partial_cmp(&self.nodes[b].score).unwrap())
+            .filter(|&top| self.nodes.iter().filter(|n| n.score == self.nodes[top].score).count() == 1)
+    }
+}
+
+/// Complete lines of a growing file; the unfinished rest stays in `rest`.
+pub fn read_events(bytes: &[u8], rest: &mut Vec<u8>) -> Vec<Event> {
+    rest.extend_from_slice(bytes);
+    let Some(end) = rest.iter().rposition(|&b| b == b'\n') else {
+        return vec![];
+    };
+    let lines: Vec<u8> = rest.drain(..=end).collect();
+    lines.split(|&b| b == b'\n').filter_map(|l| serde_json::from_slice(l).ok()).collect()
+}

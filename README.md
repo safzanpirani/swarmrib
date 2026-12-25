@@ -64,9 +64,38 @@ whole prompt (6.5 s per branch). The ledger makes that visible in one run.
 
 ## Watch a run
 
+![swarmrib-view on an invented run: a timeline of all branches above the context tree](docs/timeline.png)
+
+Pass `events="runs/x/events.jsonl"` to `ctx()` or set `SWARMRIB_EVENTS`, then run
+`swarmrib tui`. It opens `swarmrib-view`, a small Rust program (ratatui), when that is
+installed, and a Textual viewer otherwise.
+
+```bash
+cargo install --git https://github.com/safzanpirani/swarmrib swarmrib-view
+swarmrib-view --demo                 # replay an invented run
+swarmrib-view runs/                  # newest events*.jsonl under runs/, live
+swarmrib-view runs/ --print 160x45   # one frame as text, for scripts and agents
+```
+
+- **One sentence on top** says how the run is doing: branches, what is running, what failed,
+  a request that takes much longer than the others, the best score, how many
+  requests ran at a time, and the share of the prompt that came from cache.
+- **The timeline** has one lane per branch, hanging where it forked off and named by the
+  words that set it apart. Green came from cache, orange was computed again, purple
+  warmed the cache, red failed, blue is running. Pale lanes were collected. A dotted
+  line is a branch that waited for its turn. Time in which nothing ran is cut short (≈).
+  Many branches share the space at half height.
+- **Below**, the context tree, indented only where it forks, and the picked request:
+  its cache split (an estimate, see below) and its text.
+
+`space` replays the run, `←` `→` walk through the requests, `↑` `↓` through the tree, `b` picks
+the best score, `x` the next failure, `d` hides collected branches, `f` follows the
+newest request. The mouse shows what is under it; a click picks it.
+
+### The event log and the Textual viewer
+
 ![swarmrib tui on a live fork_theories run](docs/tui.png)
 
-Pass `events="runs/x/events.jsonl"` to `ctx()` or set `SWARMRIB_EVENTS`.
 The log includes up to 20,000 characters of each prompt and reply span. Keep it
 private. Call `root.tree.events.close()` when the run ends. If you reuse a file,
 `swarmrib tui` and `swarmrib summary` show the latest run. The viewer tails the file:
@@ -103,8 +132,8 @@ expand or collapse, `q` quit.
 pip install git+https://github.com/safzanpirani/swarmrib
 ```
 
-Python 3.10+, one dependency (`httpx`). The viewer needs the `tui` extra
-(`textual`).
+Python 3.10+, one dependency (`httpx`). The Textual viewer needs the `tui` extra
+(`textual`); `swarmrib-view` needs only itself.
 
 ## Backends
 

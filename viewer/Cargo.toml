@@ -1,0 +1,17 @@
+[package]
+name = "swarmrib-view"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Watch a swarmrib run: every request on one timeline, forks where they branched off."
+
+[dependencies]
+ratatui = "0.30"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-width = "0.2"
+
+[profile.release]
+lto = "thin"
+strip = true
+panic = "unwind"

@@ -1,6 +1,7 @@
 """swarmrib command line: view runs.
 
-    swarmrib tui [EVENTS]       watch a run (default: newest events*.jsonl under ./runs)
+    swarmrib tui [EVENTS]       watch a run (default: newest events*.jsonl under ./runs);
+                                opens swarmrib-view (viewer/) when it is installed
     swarmrib summary [EVENTS]   print totals and the most reused spans
     swarmrib demo [--latency S] run a paced offline demo on the simulated backend and watch it
 """
@@ -10,6 +11,8 @@ from __future__ import annotations
 import argparse
 import glob
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -85,7 +88,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--out")
     args = ap.parse_args(argv)
     if args.cmd == "tui":
-        _viewer(_resolve(args.events)).run()
+        path = _resolve(args.events)
+        if timeline := shutil.which("swarmrib-view"):
+            sys.exit(subprocess.run([timeline, path], check=False).returncode)
+        _viewer(path).run()
     elif args.cmd == "summary":
         cmd_summary(_resolve(args.events))
     elif args.cmd == "demo":

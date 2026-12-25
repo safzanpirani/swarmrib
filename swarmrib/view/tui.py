@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import time
+from typing import ClassVar
 
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -116,7 +117,7 @@ def header_text(m: RunModel, path: str, follow: bool, hide_dead: bool) -> Text:
 
 def detail_text(m: RunModel, node_id: str) -> Text:
     n = m.nodes[node_id]
-    tag, color = ROLE_STYLE.get(n.role, ("?", "white"))
+    color = ROLE_STYLE.get(n.role, ("?", "white"))[1]
     t = Text()
     t.append(f"{n.role}", style=f"bold {color}")
     t.append(f"  {n.id}  depth {len(m.path(node_id)) - 1}  ")
@@ -205,7 +206,7 @@ class SwarmView(App):
     #detail-box { height: 1fr; border: round $secondary 40%; }
     #log { height: 12; border: round $accent 40%; }
     """
-    BINDINGS = [
+    BINDINGS: ClassVar = [
         Binding("q", "quit", "quit"),
         Binding("f", "toggle_follow", "follow newest"),
         Binding("d", "toggle_dead", "hide collected"),
@@ -258,7 +259,7 @@ class SwarmView(App):
     def read_new(self) -> int:
         if self._fh is None:
             try:
-                self._fh = open(self.path, "rb")  # a write can split a UTF-8 character
+                self._fh = open(self.path, "rb")  # noqa: SIM115 - read again on every poll; bytes, because a write can split a character
             except FileNotFoundError:
                 return 0
         chunk = self._fh.read()

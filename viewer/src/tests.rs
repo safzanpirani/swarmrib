@@ -1,0 +1,228 @@
+use crate::lanes::{lanes, shared_words, sort_of, Axis, Sort};
+use crate::model::{read_events, Event, Model, Split};
+use crate::ui::{tree_rows, App};
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+
+const DEMO: &[u8] = include_bytes!("../tests/data/parallel.jsonl");
+
+fn events(s: &str) -> Vec<Event> {
+    read_events(s.as_bytes(), &mut vec![])
+}
+
+fn demo() -> Vec<Event> {
+    read_events(DEMO, &mut vec![])
+}
+
+fn frame(app: &mut App, w: u16, h: u16, now: f64) -> String {
+    let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+    t.draw(|f| app.draw(f, now)).unwrap();
+    t.backend().to_string()
+}
+
+fn app(events: Vec<Event>) -> App {
+    let mut a = App::new("test".into());
+    a.feed(events);
+    a
+}
+
+#[test]
+fn every_request_stands_in_one_lane_below_its_origin() {
+    let m = Model::fold(&demo(), f64::INFINITY);
+    let l = lanes(&m);
+    let mut seen: Vec<usize> = l.iter().flat_map(|l| l.requests.clone()).collect();
+    seen.sort();
+    assert_eq!(seen, (0..m.requests.len()).collect::<Vec<_>>());
+    let named = |s: &str| {
+        l.iter()
+            .position(|l| l.label.starts_with(s))
+            .unwrap_or_else(|| panic!("no lane {s}: {:?}", l.iter().map(|l| &l.label).collect::<Vec<_>>()))
+    };
+    // The versions hang below their idea, before the next idea.
+    assert_eq!(l[named("with a table")].parent, Some(named("the inner loop")));
+    assert!(named("in fixed point") < named("the number of copies"));
+    // The checks hang below the version that won, which goes on in the same lane after its repair.
+    assert_eq!(l[named("against Pillow")].parent, Some(named("with a table")));
+    assert_eq!(l[named("with a table")].requests.len(), 2);
+    // A request sent again after an error stays in its lane.
+    let again = &l[named("the thread pool")];
+    assert_eq!(again.requests.iter().map(|&r| sort_of(&m.requests[r])).collect::<Vec<_>>(), [Sort::Failed, Sort::Cached]);
+    // Words that all branches share are cut at both ends.
+    assert_eq!(again.label, "the thread pool");
+}
+
+#[test]
+fn a_rewound_answer_forks_from_that_answer() {
+    let m = Model::fold(
+        &events(
+            r#"{"ev":"run","t":0}
+{"ev":"node","t":0,"id":"u","role":"user","chars":1,"text":"q"}
+{"ev":"req_start","t":1,"rid":1,"kind":"gen","node":"u"}
+{"ev":"node","t":2,"id":"a","parent":"u","role":"assistant","chars":9,"text":"one two three"}
+{"ev":"req_end","t":2,"rid":1,"kind":"gen","node":"u","child":"a"}
+{"ev":"node","t":2,"id":"p","parent":"u","role":"assistant","partial":true,"chars":3,"text":"one"}
+{"ev":"node","t":2,"id":"p1","parent":"p","role":"assistant","partial":true,"chars":3,"text":"But first"}
+{"ev":"node","t":2,"id":"p2","parent":"p","role":"assistant","partial":true,"chars":3,"text":"But then"}
+{"ev":"req_start","t":3,"rid":2,"kind":"gen","node":"p1"}
+{"ev":"req_start","t":3,"rid":3,"kind":"gen","node":"p2"}
+"#,
+        ),
+        f64::INFINITY,
+    );
+    let l = lanes(&m);
+    assert_eq!(l[0].requests, [0]);
+    assert_eq!(l.iter().skip(1).map(|l| l.label.as_str()).collect::<Vec<_>>(), ["first", "then"]);
+    assert!(l.iter().skip(1).all(|l| l.parent == Some(0)));
+}
+
+#[test]
+fn events_out_of_order_and_broken_lines_do_not_change_the_result() {
+    let mut turned = demo();
+    let run = turned.remove(0);
+    turned.reverse();
+    turned.sort_by(|a, b| a.t.total_cmp(&b.t));
+    turned.insert(0, run);
+    let (a, b) = (Model::fold(&demo(), f64::INFINITY), Model::fold(&turned, f64::INFINITY));
+    assert_eq!((a.nodes.len(), a.requests.len()), (b.nodes.len(), b.requests.len()));
+    let mut rest = vec![];
+    // A line cut in the middle of a character is read when its end arrives.
+    let line = "{\"ev\":\"node\",\"id\":\"x\",\"text\":\"é\"}\n".as_bytes();
+    let half = line.iter().position(|&b| b > 127).unwrap() + 1;
+    assert!(read_events(&line[..half], &mut rest).is_empty());
+    assert_eq!(read_events(&line[half..], &mut rest)[0].text, "é");
+    assert!(read_events(b"not json\n{\"ev\":1}\n", &mut rest).is_empty());
+}
+
+#[test]
+fn only_the_newest_run_of_a_file_is_shown() {
+    let mut two = events("{\"ev\":\"run\",\"t\":1}\n{\"ev\":\"node\",\"t\":1,\"id\":\"o\",\"text\":\"old\"}\n");
+    two.extend(demo());
+    let m = Model::fold(&two, f64::INFINITY);
+    assert!(m.nodes.iter().all(|n| n.text != "old"));
+}
+
+#[test]
+fn the_axis_shortens_empty_time_and_leads_back() {
+    let m = Model::fold(&demo(), f64::INFINITY);
+    let a = Axis::new(&m, m.last);
+    assert_eq!(a.cuts.len(), 1);
+    assert_eq!((a.place(m.start), a.place(m.last + 99.0)), (0.0, 1.0));
+    for r in &m.requests {
+        let t = r.from;
+        assert!((a.moment(a.place(t)) - t).abs() < 0.01);
+    }
+}
+
+#[test]
+fn the_cache_split_sums_up_to_the_boundary() {
+    let m = Model::fold(&demo(), f64::INFINITY);
+    let r = m.requests.iter().position(|r| sort_of(r) == Sort::Cached).unwrap();
+    let s: Vec<Split> = m.split(r).into_iter().map(|s| s.1).collect();
+    assert_eq!(s, [Split::Reused, Split::Partly, Split::Fresh]);
+}
+
+#[test]
+fn shared_words_end_at_a_word() {
+    let s = |v: &[&str]| shared_words(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(s(&["Look at é one", "Look at é two"]), "Look at é ".len());
+    assert_eq!(s(&["same words", "same wards"]), "same ".len());
+    assert_eq!(s(&["alone"]), 0);
+    assert_eq!(s(&["a", ""]), 0);
+}
+
+#[test]
+fn a_slow_request_and_a_failure_are_named_in_the_headline() {
+    let mut a = app(demo());
+    let m = Model::fold(&demo(), f64::INFINITY);
+    let slow = m.requests.iter().max_by(|a, b| (a.to.unwrap() - a.from).total_cmp(&(b.to.unwrap() - b.from))).unwrap();
+    a.show_at(slow.from + 14.0 - m.start);
+    let s = frame(&mut a, 170, 50, m.last);
+    assert!(s.contains(&format!("#{} takes 14 s so far", slow.rid)), "{s}");
+    assert!(s.contains("1 running") && s.contains("1 failed and sent again"), "{s}");
+}
+
+#[test]
+fn a_file_nobody_writes_to_is_not_live() {
+    let e: Vec<Event> = demo().into_iter().filter(|e| !(e.ev == "req_end" && e.rid > 20)).collect();
+    let end = e.iter().map(|e| e.t).fold(0.0, f64::max);
+    let mut a = app(e);
+    assert!(a.moving(end + 1.0));
+    assert!(!a.moving(end + 9999.0));
+    assert!(frame(&mut a, 170, 50, end + 9999.0).contains("never ended"));
+}
+
+#[test]
+fn no_size_and_no_moment_breaks_a_frame() {
+    let last = demo().last().unwrap().t;
+    for (w, h) in [(1, 1), (5, 3), (20, 8), (40, 12), (59, 20), (61, 20), (90, 24), (160, 45), (300, 90)] {
+        for at in [0.0, 0.05, 3.0, 8.0, 25.0, 40.0, 500.0] {
+            let mut a = app(demo());
+            frame(&mut a, w, h, last);
+            a.show_at(at);
+            frame(&mut a, w, h, last);
+            for (x, y) in [(0, 0), (w / 2, h / 4), (w - 1, h - 1), (w / 2, 4)] {
+                use ratatui::crossterm::event::*;
+                for kind in [MouseEventKind::Moved, MouseEventKind::Down(MouseButton::Left)] {
+                    a.mouse(MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE });
+                    frame(&mut a, w, h, last);
+                }
+            }
+        }
+    }
+    frame(&mut app(vec![]), 80, 24, 0.0);
+    frame(&mut app(events("{\"ev\":\"run\",\"t\":5}\n")), 80, 24, 9.0);
+    // One request without a length, at a node nobody wrote.
+    frame(&mut app(events("{\"ev\":\"req_end\",\"t\":5,\"rid\":1,\"kind\":\"gen\",\"node\":\"?\"}\n")), 80, 24, 9.0);
+}
+
+#[test]
+fn keys_walk_through_requests_and_the_tree() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent};
+    let mut a = app(demo());
+    let m = Model::fold(&demo(), f64::INFINITY);
+    assert_eq!(a.pick.request, Some(m.requests.len() - 1));
+    let mut press = |c: KeyCode| {
+        assert!(a.key(KeyEvent::from(c)));
+        a.pick
+    };
+    assert_eq!(press(KeyCode::Left).request, Some(m.requests.len() - 2));
+    let failed = press(KeyCode::Char('x')).request.unwrap();
+    assert!(m.requests[failed].error.is_some());
+    let best = press(KeyCode::Char('b')).node.unwrap();
+    assert_eq!(m.nodes[best].score, Some(0.97));
+    let rows = tree_rows(&m, false);
+    let i = rows.iter().position(|r| r.node == best).unwrap();
+    assert_eq!(press(KeyCode::Down).node, Some(rows[i + 1].node));
+}
+
+#[test]
+fn a_replay_runs_to_the_end_and_keeps_every_lane_in_its_place() {
+    let mut a = app(demo());
+    let last = demo().last().unwrap().t;
+    let row = |s: &str, w: &str| s.lines().skip(3).position(|l| l.contains(w));
+    let end = frame(&mut a, 170, 50, last);
+    a.replay();
+    let mut seen = 0;
+    for _ in 0..400 {
+        a.tick(0.05);
+        let now = frame(&mut a, 170, 50, last);
+        if let Some(y) = row(&now, "the inner loop") {
+            seen += 1;
+            assert_eq!(Some(y), row(&end, "the inner loop"));
+        }
+    }
+    assert!(seen > 100);
+    assert!(!a.moving(last));
+    assert_eq!(frame(&mut a, 170, 50, last), end);
+}
+
+#[test]
+fn many_branches_fit_at_half_height() {
+    let mut s = String::from("{\"ev\":\"run\",\"t\":0}\n{\"ev\":\"node\",\"t\":0,\"id\":\"u\",\"text\":\"q\"}\n");
+    for i in 0..64 {
+        s += &format!("{{\"ev\":\"node\",\"t\":1,\"id\":\"u{i}\",\"parent\":\"u\",\"text\":\"try {i}\"}}\n{{\"ev\":\"req_start\",\"t\":1,\"rid\":{i},\"kind\":\"gen\",\"node\":\"u{i}\"}}\n");
+        s += &format!("{{\"ev\":\"req_end\",\"t\":{},\"rid\":{i},\"kind\":\"gen\",\"node\":\"u{i}\"}}\n", 2 + i % 7);
+    }
+    let out = frame(&mut app(events(&s)), 160, 70, 9.0);
+    assert_eq!(out.lines().filter(|l| l.contains('▀')).count(), 33, "{out}");
+}

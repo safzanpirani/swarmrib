@@ -31,3 +31,21 @@ jobs:
         run: ruff check .
       - name: Test
         run: pytest -q
+
+  viewer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            viewer/target
+          key: viewer-${{ runner.os }}-${{ hashFiles('viewer/Cargo.lock') }}
+      - name: Lint
+        run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked

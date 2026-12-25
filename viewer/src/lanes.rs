@@ -1,0 +1,212 @@
+//! The run as lanes on a time axis: one lane per branch, hanging where it forked off.
+
+use crate::model::{Model, Request};
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sort {
+    /// Wrote an answer, most of the prompt from cache.
+    Cached,
+    /// Wrote an answer, most of the prompt computed again.
+    Fresh,
+    /// Put a shared context into the cache.
+    Warm,
+    Failed,
+    Running,
+}
+
+pub fn sort_of(r: &Request) -> Sort {
+    match r {
+        r if r.error.is_some() => Sort::Failed,
+        r if r.to.is_none() => Sort::Running,
+        r if r.warm() => Sort::Warm,
+        r if r.usage.as_ref().and_then(|u| u.hit()).is_some_and(|h| h < 0.5) => Sort::Fresh,
+        _ => Sort::Cached,
+    }
+}
+
+#[derive(Debug)]
+pub struct Lane {
+    /// What sets this branch apart from the ones forked with it.
+    pub label: String,
+    pub depth: usize,
+    /// The lane it forked from. The first lane has none.
+    pub parent: Option<usize>,
+    pub requests: Vec<usize>,
+    /// When its group was sent off.
+    pub forked: f64,
+}
+
+/// Lanes in reading order: every fork stands below the lane it came from.
+pub fn lanes(m: &Model) -> Vec<Lane> {
+    let mut next: HashMap<Option<usize>, Vec<usize>> = HashMap::new();
+    for r in 0..m.requests.len() {
+        next.entry(m.origin(r)).or_default().push(r);
+    }
+    let mut out = vec![Lane { label: "trunk".into(), depth: 0, parent: None, requests: vec![], forked: m.start }];
+    follow(m, &next, None, 0, &mut out);
+    for l in &mut out {
+        l.requests.sort_by(|&a, &b| m.requests[a].from.total_cmp(&m.requests[b].from));
+    }
+    out
+}
+
+fn follow(m: &Model, next: &HashMap<Option<usize>, Vec<usize>>, from: Option<usize>, lane: usize, out: &mut Vec<Lane>) {
+    let mut from = from;
+    loop {
+        let Some(all) = next.get(&from) else { return };
+        let (warm, gens): (Vec<usize>, Vec<usize>) = all.iter().partition(|&&r| m.requests[r].warm());
+        out[lane].requests.extend(warm);
+        let forked = gens.iter().map(|&r| m.requests[r].from).fold(f64::INFINITY, f64::min);
+        let mut tries = tries(m, gens);
+        match tries.len() {
+            0 => return,
+            1 => {
+                from = tries[0].last().copied();
+                out[lane].requests.append(&mut tries[0]);
+            }
+            _ => {
+                let labels = labels(m, &tries);
+                for (requests, label) in tries.into_iter().zip(labels) {
+                    let last = requests.last().copied();
+                    out.push(Lane { label, depth: out[lane].depth + 1, parent: Some(lane), requests, forked });
+                    let here = out.len() - 1;
+                    follow(m, next, last, here, out);
+                }
+                return;
+            }
+        }
+    }
+}
+
+/// One entry per branch. A request that failed and was sent again stays one branch.
+fn tries(m: &Model, gens: Vec<usize>) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = vec![];
+    for r in gens {
+        let again = |t: &&mut Vec<usize>| {
+            let before = &m.requests[t[t.len() - 1]];
+            before.error.is_some() && before.node == m.requests[r].node && before.to.is_some_and(|t| t <= m.requests[r].from)
+        };
+        match out.iter_mut().find(again) {
+            Some(t) => t.push(r),
+            None => out.push(vec![r]),
+        }
+    }
+    out
+}
+
+/// The words in which branches of one fork differ.
+fn labels(m: &Model, branches: &[Vec<usize>]) -> Vec<String> {
+    let paths: Vec<Vec<usize>> = branches.iter().map(|b| m.requests[b[0]].node.map(|n| m.path(n)).unwrap_or_default()).collect();
+    let shared = (0..).take_while(|&d| paths.iter().all(|p| p.get(d).is_some() && p.get(d) == paths[0].get(d))).count();
+    let texts: Vec<String> = paths
+        .iter()
+        .zip(branches)
+        .map(|(p, b)| match p.get(shared) {
+            Some(&n) => one_line(&m.nodes[n].text),
+            // The same context, asked several times: only the answers differ.
+            None => b.iter().find_map(|&r| m.requests[r].child).map(|c| one_line(&m.nodes[c].text)).unwrap_or_default(),
+        })
+        .collect();
+    let start = shared_words(&texts);
+    let rests: Vec<String> = texts.iter().map(|t| t[start..].split(' ').rev().collect::<Vec<_>>().join(" ")).collect();
+    let end = shared_words(&rests);
+    texts
+        .iter()
+        .zip(branches)
+        .map(|(t, b)| {
+            let own = t[start..t.len().saturating_sub(end).max(start)].trim().trim_end_matches([',', ';', ':']);
+            if own.is_empty() {
+                format!("#{}", m.requests[b[0]].rid)
+            } else {
+                own.to_string()
+            }
+        })
+        .collect()
+}
+
+/// Length of the words with which all texts begin.
+pub fn shared_words(texts: &[String]) -> usize {
+    let Some(first) = texts.first().filter(|_| texts.len() > 1) else {
+        return 0;
+    };
+    let same = texts.iter().fold(first.len(), |n, t| first.bytes().zip(t.bytes()).take(n).take_while(|(a, b)| a == b).count());
+    first.as_bytes()[..same].iter().rposition(|&b| b == b' ').map_or(0, |i| i + 1)
+}
+
+pub fn one_line(s: &str) -> String {
+    let mut out = String::new();
+    for w in s.split_whitespace() {
+        if out.len() > 400 {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.extend(w.chars().filter(|c| !c.is_control()));
+    }
+    out
+}
+
+/// Time to place on the axis. Long stretches in which nothing ran are cut short.
+#[derive(Debug)]
+pub struct Axis {
+    /// (moment, place) at every bend, places from 0 to 1.
+    bends: Vec<(f64, f64)>,
+    /// The middle of each stretch that was cut short.
+    pub cuts: Vec<f64>,
+}
+
+impl Axis {
+    pub fn new(m: &Model, now: f64) -> Axis {
+        let mut busy: Vec<(f64, f64)> = m.requests.iter().map(|r| (r.from, r.to.unwrap_or(now).max(r.from))).collect();
+        busy.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, f64)> = vec![];
+        for (a, b) in busy {
+            match merged.last_mut() {
+                Some(l) if a <= l.1 => l.1 = l.1.max(b),
+                _ => merged.push((a, b)),
+            }
+        }
+        let work: f64 = merged.iter().map(|(a, b)| b - a).sum();
+        let most = (work * 0.06).max(1.0);
+        let end = merged.last().map_or(m.last, |l| l.1).max(m.start);
+        let (mut bends, mut cuts, mut place, mut t) = (vec![(m.start, 0.0)], vec![], 0.0, m.start);
+        for (a, b) in merged {
+            if a - t > most {
+                cuts.push((a + t) / 2.0);
+            }
+            place += (a - t).clamp(0.0, most);
+            bends.push((a, place));
+            place += b - a;
+            bends.push((b, place));
+            t = b;
+        }
+        bends.push((end, place));
+        let all = if place > 0.0 { place } else { 1.0 };
+        bends.iter_mut().for_each(|b| b.1 /= all);
+        Axis { bends, cuts }
+    }
+
+    pub fn place(&self, t: f64) -> f64 {
+        between(self.bends.iter().map(|&(t, x)| (t, x)), t)
+    }
+
+    pub fn moment(&self, x: f64) -> f64 {
+        between(self.bends.iter().map(|&(t, x)| (x, t)), x)
+    }
+}
+
+fn between(points: impl Iterator<Item = (f64, f64)>, a: f64) -> f64 {
+    let mut before: Option<(f64, f64)> = None;
+    for (x, y) in points {
+        if a <= x {
+            return match before {
+                Some((x0, y0)) if x > x0 => y0 + (y - y0) * (a - x0) / (x - x0),
+                _ => y,
+            };
+        }
+        before = Some((x, y));
+    }
+    before.map_or(0.0, |b| b.1)
+}
