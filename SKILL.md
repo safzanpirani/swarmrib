@@ -33,6 +33,13 @@ print(root.tree.ledger)                 # prompt, cached, fresh tokens per kind
 - `sr.Workspace(repo).fork(name)` gives a branch its own checkout (ovnfs if installed, else a copy);
   `ws.run(cmd)` returns `.metrics` parsed from `METRIC name=value` lines.
 
+## Look at a run
+
+Pass `events="runs/x/events.jsonl"` to `ctx()`. `swarmrib-view runs/x/events.jsonl --print 160x45`
+prints one frame as text: a headline (running, failed, slow, best score, requests at a time, share
+from cache), one lane per branch on a time axis, and the context tree. `--at SECONDS` shows an earlier
+moment. For a person: `swarmrib tui`. Totals only: `swarmrib summary`.
+
 ## Backend facts that change the plan
 
 - llama.cpp `llama-server` keeps the common prefix of the last prompt (512-token granularity): forks hit.
