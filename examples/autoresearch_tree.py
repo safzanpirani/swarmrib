@@ -94,10 +94,15 @@ async def main() -> None:
     )
     best = {"node": trunk, "ws": base_ws, "score": sign * base.metrics[args.metric], "code": original}
     history = []
+    stopped = ""
 
     for d in range(args.depth):
         asks = best["node"].fork(args.width, lambda i, n, d=d: n.add(f"\nThis attempt: try {direction(d, i, args.width)}."))
-        outs = await sr.gen(asks, max_tokens=args.max_tokens, temperature=0.8)
+        try:
+            outs = await sr.gen(asks, max_tokens=args.max_tokens, temperature=0.8)
+        except Exception as exc:  # noqa: BLE001 - keep what the earlier rounds found
+            stopped = f"stopped in round {d}, a request failed: {exc!r}"
+            break
 
         async def evaluate(i: int, out: sr.Node, d=d, best=best) -> dict:
             code = extract(out.text)
@@ -153,6 +158,8 @@ async def main() -> None:
     with open(os.path.join(out_dir, "report.md"), "w") as f:
         f.write(f"# autoresearch_tree {stamp}\n\nbackend: {backend.name} {getattr(backend, 'model', '')}\n")
         f.write(f"baseline {args.metric}={base.metrics[args.metric]:g}, best {args.metric}={sign * best['score']:g}\n\n")
+        if stopped:
+            f.write(f"{stopped}\n\n")
         f.write("| depth | result | idea |\n|---|---|---|\n")
         for d, note, idea in history:
             f.write(f"| {d} | {note} | {idea.removeprefix('Idea:').strip()} |\n")
@@ -161,6 +168,8 @@ async def main() -> None:
     if best["ws"] is not base_ws:
         base_ws.drop()
     await backend.aclose()
+    if stopped:
+        raise SystemExit(stopped)
 
 
 if __name__ == "__main__":
