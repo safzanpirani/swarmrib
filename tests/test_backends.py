@@ -256,3 +256,19 @@ def test_anthropic_from_env_accepts_the_general_key(monkeypatch):
     monkeypatch.setenv("SWARMRIB_BACKEND", "anthropic")
     monkeypatch.setenv("SWARMRIB_API_KEY", "general")
     assert sr.from_env()._http.headers["x-api-key"] == "general"
+
+
+async def test_anthropic_refuses_an_empty_user_turn_but_forks_from_it():
+    seen = []
+    b = sr.AnthropicBackend("claude-x", api_key="k", transport=_transport(seen, {"content": [{"type": "text", "text": "hi"}]}))
+    b.min_warm_chars = 0
+    q = sr.ctx("s", backend=b).user("q")
+    empty = q.assistant("a").user("")
+    for node in (empty, sr.ctx("s", backend=b).user("")):
+        with pytest.raises(ValueError, match="empty user turn"):
+            await sr.gen(node)
+    assert seen == []
+    await sr.gen([empty.add("x"), empty.add("y")])
+    warmed, *asks = [[m["content"][-1]["text"] for m in body["messages"]] for body in seen]
+    assert warmed == ["q"] and asks == [["q", "a", "x"], ["q", "a", "y"]]
+    await sr.gen(q.add(""))  # the turn has text, the last span does not

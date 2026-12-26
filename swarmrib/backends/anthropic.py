@@ -85,6 +85,8 @@ class AnthropicBackend(HttpBackend):
         return set(marks)
 
     def payload(self, node: Node, *, max_tokens: int, temperature: float, stop: list[str] | None) -> dict[str, Any]:
+        if node.role == "user" and not node.turn_text():  # dropping it would send another conversation
+            raise ValueError(f"{node!r}: Anthropic does not accept an empty user turn, add text to it")
         spans = self._spans(node)
         marks = self._marks(spans)
         cc = {"type": "ephemeral", "ttl": self.ttl}

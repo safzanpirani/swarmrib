@@ -55,7 +55,9 @@ def _warmable(node: Node) -> Node | None:
     n: Node | None = node
     while n is not None:
         msgs = n.messages()
-        if n.role == "user" or ((n.open_turn or n.role == "system") and any(msg["role"] == "user" for msg in msgs)):
+        # an empty user turn is only a place to fork from
+        asks = n.role == "user" and msgs[-1]["content"]
+        if asks or ((n.open_turn or n.role == "system") and any(msg["role"] == "user" for msg in msgs)):
             return n
         n = n.parent
     return None
