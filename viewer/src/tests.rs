@@ -402,6 +402,18 @@ fn a_backwards_clock_does_not_move_a_request_to_another_lane_in_replay() {
 }
 
 #[test]
+fn a_long_model_name_ends_before_the_clock() {
+    let mut a = app(events(
+        r#"{"ev":"run","t":0,"backend":"openai","model":"/srv/models/a-model-with-a-long-name-q4_k_m.gguf"}
+{"ev":"req_start","t":0,"rid":1,"kind":"gen"}
+{"ev":"req_end","t":5,"rid":1,"kind":"gen"}
+"#,
+    ));
+    let s = frame(&mut a, 60, 24, 9999.0);
+    assert!(s.lines().next().unwrap().contains("…  ended 0:05"), "{s}");
+}
+
+#[test]
 fn the_footer_says_what_space_does_next() {
     let mut a = app(demo());
     let last = demo().last().unwrap().t;

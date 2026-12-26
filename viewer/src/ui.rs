@@ -381,10 +381,12 @@ impl App {
             (_, true) => Span::styled(format!("{} live ", self.spin(0)), Style::new().fg(color(Sort::Running))),
             _ => Span::styled("ended ", SOFT),
         };
-        let title =
-            Line::from(vec![Span::styled("swarmrib", Style::new().bold()), Span::styled(format!("  {} {}", m.backend, m.model), SOFT)]);
-        f.render_widget(Paragraph::new(title), Rect { height: 1, ..area });
         let clock = Line::from(vec![state, Span::raw(clock(until - self.full.start))]);
+        // The model can be the whole path of a file.
+        let room = (area.width as usize).saturating_sub("swarmrib".len() + 2 + clock.width());
+        let model = cut(&format!("  {} {}", m.backend, m.model), room);
+        let title = Line::from(vec![Span::styled("swarmrib", Style::new().bold()), Span::styled(model, SOFT)]);
+        f.render_widget(Paragraph::new(title), Rect { height: 1, ..area });
         f.render_widget(Paragraph::new(clock).alignment(Alignment::Right), Rect { height: 1, ..area });
         f.render_widget(Paragraph::new(self.headline(area.width as usize, now)), Rect { y: area.y + 1, height: 1, ..area });
     }
