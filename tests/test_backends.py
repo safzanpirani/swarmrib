@@ -1,5 +1,7 @@
 import asyncio
 import json
+import time
+from email.utils import formatdate
 
 import httpx
 import pytest
@@ -223,6 +225,19 @@ async def test_errors_that_stay_are_raised(monkeypatch):
         with pytest.raises(RuntimeError, match=f"answered {status}: no"):
             await _both(transport)[0].warm(q)
         assert pauses == []
+
+
+async def test_retry_after_may_be_a_date(monkeypatch):
+    q = sr.ctx().user("q")
+    ok = httpx.Response(200, json={"choices": [{"message": {"content": "hi"}}]})
+    soon, late = (httpx.Response(429, headers={"retry-after": formatdate(time.time() + s, usegmt=True)}, text="no") for s in (30, 120))
+    transport, pauses = _answers(monkeypatch, soon, httpx.Response(429, headers={"retry-after": "later"}), ok)
+    await _both(transport)[0].warm(q)
+    assert 20 < pauses[0] <= 30 and 2 <= pauses[1] <= 3
+    transport, pauses = _answers(monkeypatch, late)
+    with pytest.raises(RuntimeError, match="answered 429: no"):
+        await _both(transport)[0].warm(q)
+    assert pauses == []
 
 
 async def test_sim_keeps_the_longer_entry_and_reports_its_latency():

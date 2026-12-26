@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import random
+import time
 from dataclasses import dataclass, field
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -58,6 +61,16 @@ class Backend:
         pass
 
 
+def _retry_after(value: str) -> float:
+    """Seconds a `retry-after` header asks for: it holds a number of seconds or a date, which is always GMT."""
+    if value.isdecimal():
+        return int(value)
+    try:
+        return parsedate_to_datetime(value).replace(tzinfo=timezone.utc).timestamp() - time.time()
+    except ValueError:
+        return 0.0
+
+
 class HttpBackend(Backend):
     """A backend that talks HTTP. The keyword arguments go to `httpx.AsyncClient`."""
 
@@ -86,9 +99,7 @@ class HttpBackend(Backend):
             else:
                 if r.status_code not in TEMPORARY:
                     return r
-                after = r.headers.get("retry-after", "")
-                if after.isdecimal():
-                    pause = max(pause, int(after))
+                pause = max(pause, _retry_after(r.headers.get("retry-after", "")))
                 if pause > MAX_PAUSE:
                     return r
             await asyncio.sleep(pause)
