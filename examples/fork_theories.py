@@ -5,8 +5,8 @@ assumption it made, and fork again from there with different assumptions.
         python examples/fork_theories.py --width 8 --refork 6
 
 The default corpus is CPython's own asyncio source (always installed). Pass
---corpus FILE... to use something else. Writes runs/<stamp>/report.md and
-ledger.jsonl.
+--corpus FILE... to use something else. Writes report.md, ledger.jsonl and
+events.jsonl to runs/fork-theories-<stamp>/; SWARMRIB_EVENTS moves the last one.
 """
 
 from __future__ import annotations
@@ -83,7 +83,8 @@ async def main() -> None:
     backend = sr.from_env()
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out = os.path.join("runs", f"fork-theories-{stamp}")
-    root = sr.ctx(SYSTEM, backend=backend, events=os.path.join(out, "events.jsonl"))  # watch: swarmrib tui
+    events = os.environ.get("SWARMRIB_EVENTS") or os.path.join(out, "events.jsonl")
+    root = sr.ctx(SYSTEM, backend=backend, events=events)  # watch: swarmrib tui
     trunk = root.user(f"Here is a codebase.\n{corpus}\n\n")
     t0 = time.monotonic()
     await sr.warm(trunk)

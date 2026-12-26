@@ -72,7 +72,8 @@ async def main() -> None:
 
     backend = sr.from_env()
     out_dir = os.path.join("runs", f"autoresearch-{stamp}")
-    root = sr.ctx(SYSTEM, backend=backend, events=os.path.join(out_dir, "events.jsonl"))  # watch: swarmrib tui
+    events = os.environ.get("SWARMRIB_EVENTS") or os.path.join(out_dir, "events.jsonl")
+    root = sr.ctx(SYSTEM, backend=backend, events=events)  # watch: swarmrib tui
     trunk = root.user(
         f"Goal: {args.goal}\nHarness: `{args.cmd}` prints METRIC {args.metric}=<value> "
         f"({'higher' if args.higher_is_better else 'lower'} is better) and fails on wrong results.\n"
