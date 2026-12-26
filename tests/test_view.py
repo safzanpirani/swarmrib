@@ -252,3 +252,37 @@ async def test_tui_stops_when_its_path_becomes_a_folder(tmp_path):
         (tmp_path / "runs").mkdir()
         app.tick()
     assert app.return_code == 1
+
+
+async def test_tui_stops_following_when_a_span_is_picked_by_hand(tmp_path):
+    pytest.importorskip("textual")
+    from textual.widgets import Static, Tree
+
+    from swarmrib.view.tui import SwarmView
+
+    path = tmp_path / "events.jsonl"
+
+    def add(nid, parent):
+        with path.open("a") as f:
+            print(json.dumps({"ev": "node", "id": nid, "parent": parent, "role": "user", "text": f"text of {nid}"}), file=f)
+
+    add("a", None)
+    add("b", "a")
+    app = SwarmView(str(path), poll=3600)
+    async with app.run_test(size=(180, 50)) as pilot:
+        await pilot.pause()
+        tree, head, detail = app.query_one("#tree", Tree), app.query_one("#head", Static), app.query_one("#detail", Static)
+        await pilot.press("c")
+        await pilot.pause()
+        assert "text of a" in str(detail.render()) and "[follow]" in str(head.render())
+        add("c", "b")
+        app.tick()
+        await pilot.pause()
+        assert tree.cursor_node.data == "c" and "[follow]" in str(head.render())
+        await pilot.press("up")
+        await pilot.pause()
+        assert "text of b" in str(detail.render()) and "[follow]" not in str(head.render())
+        add("d", "c")
+        app.tick()
+        await pilot.pause()
+        assert tree.cursor_node.data == "b" and "text of b" in str(detail.render())

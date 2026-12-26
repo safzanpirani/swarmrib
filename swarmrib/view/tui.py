@@ -363,8 +363,9 @@ class SwarmView(App):
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
         nid = event.node.data
         if nid and nid != self._selected and self._tnodes.get(nid) is event.node and event.node.tree.cursor_node is event.node:
-            self._selected = nid
-            self.query_one("#detail", Static).update(detail_text(self.model, nid))
+            self._selected = nid  # picked by hand: _jump sets _selected itself
+            self.follow = False
+            self.refresh_side()
 
     def action_toggle_follow(self) -> None:
         self.follow = not self.follow
@@ -382,9 +383,10 @@ class SwarmView(App):
 
     def action_collapse_all(self) -> None:
         tree = self.query_one("#tree", Tree)
-        tree.move_cursor(tree.root)
+        self._jump(tree.root)
         tree.root.collapse_all()
         tree.root.expand()
+        self.refresh_side()
 
     def action_best(self) -> None:
         scored = [n for n in self.model.nodes.values() if n.score is not None and n.alive]

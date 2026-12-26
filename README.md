@@ -126,7 +126,7 @@ swarmrib summary runs/x/events.jsonl # totals and most reused spans, no TUI
 ```
 
 Keys: `f` follow newest, `b` jump to best score, `d` hide collected, `e`/`c`
-expand or collapse, `q` quit.
+expand or collapse, `q` quit. Picking a span yourself stops following.
 
 ## Install
 
