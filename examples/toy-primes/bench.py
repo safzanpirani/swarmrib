@@ -4,6 +4,7 @@ Each timed call runs in a fresh interpreter with a different n, so a version
 that caches results between calls gains nothing.
 """
 
+import os
 import subprocess
 import sys
 
@@ -18,5 +19,6 @@ for n, want in KNOWN.items():
         sys.exit(1)
 
 TIMED = "import time; t0 = time.perf_counter(); from primes import count_primes; count_primes({n}); print(time.perf_counter() - t0)"
-best = min(float(subprocess.check_output([sys.executable, "-c", TIMED.format(n=300000 + r)], text=True)) for r in range(3))
+HERE = os.path.dirname(os.path.abspath(__file__))  # -c looks for primes.py in the working directory
+best = min(float(subprocess.check_output([sys.executable, "-c", TIMED.format(n=300000 + r)], text=True, cwd=HERE)) for r in range(3))
 print(f"METRIC ms={best * 1000:.2f}")
