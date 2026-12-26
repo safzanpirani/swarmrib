@@ -116,8 +116,8 @@ class Workspace:
         raise ValueError(f"unknown workspace kind {use!r}")
 
     def _inside(self, rel: str) -> str:
-        # join() would follow an absolute path out of the branch, into the original repository
-        if os.path.isabs(rel) or os.path.normpath(rel).split(os.sep)[0] == "..":
+        # join() would follow an absolute path or another drive out of the branch, into the original repository
+        if os.path.splitdrive(rel)[0] or os.path.normpath(rel).split(os.sep)[0] in ("", ".."):
             raise ValueError(f"use a path inside the workspace and relative to it, not {rel!r}")
         return os.path.join(self.path, rel)
 
@@ -126,7 +126,11 @@ class Workspace:
             return f.read()
 
     def write(self, rel: str, text: str) -> None:
-        with open(self._inside(rel), "w") as f:
+        # a copy keeps the links of its repository, and one can point back into it
+        root, path = os.path.realpath(self.path), os.path.realpath(self._inside(rel))
+        if os.path.commonpath([root, path]) != root:
+            raise ValueError(f"{rel!r} leads out of the workspace through a link, write to a file inside it")
+        with open(path, "w") as f:
             f.write(text)
 
     def run(self, cmd: str, *, timeout: float = 600.0) -> RunResult:

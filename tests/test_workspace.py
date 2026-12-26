@@ -1,3 +1,4 @@
+import ntpath
 import os
 import shutil
 import subprocess
@@ -45,6 +46,35 @@ def test_read_and_write_stay_inside_the_branch(tmp_path):
     assert (repo / "f.txt").read_text() == "base\n"
     assert branch.read("./f.txt") == "base\n"
     branch.drop()
+
+
+def test_write_does_not_follow_a_link_out_of_the_branch(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    (repo / "f.txt").write_text("base\n")
+    (repo / "link.txt").symlink_to(repo / "f.txt")
+    (repo / "dir").symlink_to(repo / "sub", target_is_directory=True)
+    (repo / "near.txt").symlink_to("f.txt")
+    branch = sr.Workspace(str(repo)).fork("a", use="copy")
+    for rel in ("link.txt", "dir/new.txt"):
+        with pytest.raises(ValueError, match="through a link"):
+            branch.write(rel, "changed\n")
+    assert (repo / "f.txt").read_text() == "base\n" and not list((repo / "sub").iterdir())
+    assert branch.read("link.txt") == "base\n"
+    branch.write("near.txt", "changed\n")
+    assert branch.read("f.txt") == "changed\n" and (repo / "f.txt").read_text() == "base\n"
+    branch.drop()
+
+
+def test_windows_paths_on_a_drive_are_refused(tmp_path, monkeypatch):
+    ws = sr.Workspace(str(tmp_path))
+    with monkeypatch.context() as m:
+        m.setattr(os, "path", ntpath)
+        m.setattr(os, "sep", "\\")
+        for rel in ("C:f.txt", "C:\\f.txt", "\\f.txt", "..\\f.txt"):
+            with pytest.raises(ValueError, match="inside the workspace"):
+                ws._inside(rel)
+        assert ws._inside("sub/f.txt").endswith("sub/f.txt")
 
 
 def test_fork_copies_when_ovnfs_is_not_installed(tmp_path, monkeypatch):
