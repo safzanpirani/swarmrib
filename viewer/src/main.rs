@@ -175,12 +175,12 @@ impl Source {
     }
 }
 
-/// The events file to show. With `wait` it may still be missing, if its name is not that of a folder.
+/// The events file to show. With `wait` it may still be missing, if its name does not end in a slash.
 fn find(path: Option<PathBuf>, wait: bool) -> Result<PathBuf, String> {
-    let names_file = |p: &Path| p.extension().is_some() && !p.to_string_lossy().ends_with(std::path::is_separator);
+    let names_folder = |p: &Path| p.to_string_lossy().ends_with(std::path::is_separator);
     let folder = match path {
         Some(p) if p.exists() && !p.is_dir() => return Ok(p),
-        Some(p) if !p.exists() && names_file(&p) => {
+        Some(p) if !p.exists() && !names_folder(&p) => {
             return if wait { Ok(p) } else { Err(format!("{} does not exist", p.display())) };
         }
         Some(p) => p,

@@ -468,10 +468,11 @@ fn tail_follows_replacements_and_discards_the_previous_partial_line() {
 #[test]
 fn only_a_missing_file_is_waited_for() {
     let missing = std::env::temp_dir().join(format!("swarmrib-view-{}-missing", std::process::id()));
-    let file = missing.join("events.jsonl");
-    assert_eq!(crate::find(Some(file.clone()), true), Ok(file.clone()));
-    assert!(crate::find(Some(file), false).unwrap_err().ends_with("does not exist"));
-    for folder in [missing.clone(), missing.join(""), missing.with_extension("d").join("")] {
+    for file in [missing.join("events.jsonl"), missing.clone()] {
+        assert_eq!(crate::find(Some(file.clone()), true), Ok(file.clone()));
+        assert!(crate::find(Some(file), false).unwrap_err().ends_with("does not exist"));
+    }
+    for folder in [missing.join(""), missing.with_extension("d").join("")] {
         assert!(crate::find(Some(folder), true).unwrap_err().starts_with("no events*.jsonl in"));
     }
 }
