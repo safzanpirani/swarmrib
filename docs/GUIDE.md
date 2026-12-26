@@ -29,8 +29,9 @@ asyncio.run(probe())
 ```
 
 Each line ends in the prompt tokens and how many of them came from the cache. If
-the second line has nearly all of them cached, forks are cheap. Two servers on
-the same RTX 3090:
+the second line has nearly all of them cached, forks are cheap. vLLM and SGLang
+show 0 until they are told to report it, see step 2. Two servers on the same RTX
+3090:
 
 | Server | Q1 cached | Q2 cached | Q2 prompt time |
 |---|---|---|---|
@@ -65,9 +66,13 @@ export SWARMRIB_EXTRA='{"chat_template_kwargs":{"enable_thinking":false}}'
 `SWARMRIB_EXTRA` is merged into every request body. Here it turns off the
 model's thinking so replies stay short. For Strata, add
 `SWARMRIB_OPEN_TURNS=emulate` because its chat route starts a new turn
-instead of continuing a prefilled one. The run below sends about 35,000 tokens
-per request: give the server 40,000 tokens of context (`llama-server -c 40000`)
-or pass the script a smaller `--corpus-chars`.
+instead of continuing a prefilled one. For vLLM and SGLang, add
+`SWARMRIB_OPEN_TURNS=flag`, and start vLLM with `--enable-prompt-tokens-details`
+or SGLang with `--enable-cache-report`; without it they report no cached tokens.
+
+The run below sends about 35,000 tokens per request: give the server 40,000
+tokens of context (`llama-server -c 40000`) or pass the script a smaller
+`--corpus-chars`.
 
 For Anthropic, these are enough:
 

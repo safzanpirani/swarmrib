@@ -48,6 +48,7 @@ moment. For a person: `swarmrib tui`. Totals only: `swarmrib summary`.
   the whole prompt. Use `open_turns="emulate"` there; it also restarts prefilled turns.
 - Anthropic caches at breakpoints only; swarmrib puts them on the request and the deepest branch points (max 4).
   Parallel `gen` warms shared trunks above `min_warm_chars` before fanout.
-- vLLM and SGLang: `open_turns="flag"`; SGLang needs `--enable-cache-report` to report hits.
+- vLLM and SGLang: `open_turns="flag"`. To report hits, vLLM needs `--enable-prompt-tokens-details` and
+  SGLang `--enable-cache-report`.
 
 A low hit rate can mean a short prefix, eviction, missing usage data or a server that cannot reuse forks.

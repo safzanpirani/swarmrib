@@ -142,7 +142,7 @@ Python 3.10+, one dependency (`httpx`). The Textual viewer needs the `tui` extra
 | Backend | Prefix reuse | Rewind into a reply | Notes |
 |---|---|---|---|
 | `OpenAIBackend` on llama.cpp `llama-server` | common prefix of the slot's last prompt | yes, `open_turns="native"` (the echoed prefill is stripped) | `timings.cache_n` read as cached tokens |
-| `OpenAIBackend` on vLLM / SGLang | automatic prefix cache / RadixAttention | yes, `open_turns="flag"` | SGLang needs `--enable-cache-report` |
+| `OpenAIBackend` on vLLM / SGLang | automatic prefix cache / RadixAttention | yes, `open_turns="flag"` | to report hits, vLLM needs `--enable-prompt-tokens-details`, SGLang `--enable-cache-report` |
 | `OpenAIBackend` on Strata | exact continuation only | emulated, `open_turns="emulate"` | forks do not hit |
 | `AnthropicBackend` | explicit breakpoints, 5m or 1h TTL | as an assistant prefill (models that accept one) | breakpoints go on the request and the deepest branch points, at most 4 |
 | `SimBackend` | simulated LRU prefix cache | yes | for tests and for comparing schedules offline |

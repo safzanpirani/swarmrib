@@ -3,8 +3,8 @@
 All of these keep a prefix cache, but they report it differently. `cached_tokens`
 is read from whichever field the server fills:
 
-- `usage.prompt_tokens_details.cached_tokens` (OpenAI, SGLang with
-  `--enable-cache-report`, vLLM, OpenRouter)
+- `usage.prompt_tokens_details.cached_tokens` (OpenAI, OpenRouter, vLLM with
+  `--enable-prompt-tokens-details`, SGLang with `--enable-cache-report`)
 - `timings.cache_n` (llama.cpp and its forks)
 - `usage.cached_tokens` (some proxies)
 
