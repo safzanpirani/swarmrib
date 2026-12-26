@@ -216,7 +216,7 @@ workspace fork and benchmarked:
 ```python
 ws = best["ws"].fork(f"sr{stamp}-d{d}-{i}")
 ws.write(args.file, code)
-res = await asyncio.to_thread(ws.run, args.cmd)   # res.metrics["ms"]
+res = harness(ws, args.cmd)   # ws.run() in a way that Ctrl-C ends it; res.metrics["ms"]
 ```
 
 The winner gets its result appended as a user turn and becomes the next
