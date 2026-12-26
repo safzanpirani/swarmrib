@@ -116,6 +116,7 @@ async def gen(
     requests: list[Request] = [(node, slot) for i, node in enumerate(inputs) for slot in range(i * n, i * n + n)]
     out: list[Node | None] = [None] * len(requests)
     paths = {node.id: node.path() for node in dict.fromkeys(inputs)}
+    live = {node.id for node in inputs if node.alive}
 
     log = inputs[0].tree.events
 
@@ -124,7 +125,11 @@ async def gen(
             rid = log.request_start("gen", node) if log is not None else 0
             try:
                 c = await b.generate(node, max_tokens=max_tokens, temperature=temperature, stop=stop)
+                # appending revives the path; a node collected during the request stays collected
+                dead = next((p for p in paths[node.id] if not p.alive), None) if node.id in live else None
                 child = node.assistant(c.text)
+                if dead is not None:
+                    node.tree.gc([dead])
                 child.usage = c.usage
                 child.meta["finish"] = c.finish
             except BaseException as exc:

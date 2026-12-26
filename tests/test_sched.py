@@ -206,3 +206,19 @@ async def test_keepalive_touches_a_shared_trunk_once_and_keeps_its_period(monkey
 async def test_keepalive_without_a_backend_fails_at_once():
     with pytest.raises(ValueError, match="no backend"):
         sr.keepalive([sr.ctx().user("q")])
+
+
+async def test_a_reply_after_gc_does_not_revive_its_trunk():
+    class Pruned(sr.Backend):
+        async def generate(self, node, **kwargs):
+            node.tree.gc([trunk])
+            return sr.Completion(text="late", usage=sr.Usage())
+
+    trunk = sr.ctx(backend=Pruned()).user("q")
+    ask = trunk.add(" a")
+    (late,) = await sr.gen(ask)
+    assert late.parent is ask and late.text == "late"
+    assert not (trunk.alive or ask.alive or late.alive)
+    trunk.tree.backend = sr.SimBackend()
+    (again,) = await sr.gen(ask)  # asking for a collected node on purpose still revives it
+    assert trunk.alive and ask.alive and again.alive
