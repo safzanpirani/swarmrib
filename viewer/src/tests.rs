@@ -232,6 +232,17 @@ fn a_run_between_two_requests_has_not_ended() {
 }
 
 #[test]
+fn a_narrow_window_keeps_the_time_and_drops_the_state() {
+    let mut a = app(events(LOOKS));
+    let top = |a: &mut App, w: u16| frame(a, w, 24, 60.0).lines().next().unwrap().trim().to_string();
+    assert!(top(&mut a, 36).ends_with("  nothing running · 0:02"));
+    for w in [35, 30, 24, 20] {
+        let line = top(&mut a, w);
+        assert!(line.starts_with("swarmrib ") && line.ends_with(" 0:02") && !line.contains("running"), "{w}: {line}");
+    }
+}
+
+#[test]
 fn no_size_and_no_moment_breaks_a_frame() {
     let last = demo().last().unwrap().t;
     for (w, h) in [(1, 1), (1, 40), (4, 40), (5, 3), (7, 20), (20, 8), (40, 12), (59, 20), (61, 20), (90, 24), (160, 45), (300, 90)] {

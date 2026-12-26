@@ -384,7 +384,11 @@ impl App {
             _ if now - self.full.last < SILENT => Span::styled("nothing running · ", SOFT),
             _ => Span::styled("ended ", SOFT),
         };
-        let clock = Line::from(vec![state, Span::raw(clock(until - self.full.start))]);
+        let mut clock = Line::from(vec![state, Span::raw(clock(until - self.full.start))]);
+        // In a narrow window the time matters more than the state.
+        if "swarmrib".len() + 2 + clock.width() > area.width as usize {
+            clock.spans.remove(0);
+        }
         // The model can be the whole path of a file.
         let room = (area.width as usize).saturating_sub("swarmrib".len() + 2 + clock.width());
         let model = cut(&format!("  {} {}", m.backend, m.model), room);
