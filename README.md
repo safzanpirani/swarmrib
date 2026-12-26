@@ -77,10 +77,13 @@ when it is not set.
 
 ```bash
 cargo install --git https://github.com/safzanpirani/swarmrib swarmrib-view
-swarmrib-view --demo                 # replay an invented run
-swarmrib-view runs/                  # newest events*.jsonl under runs/, live
-swarmrib-view runs/ --print 160x45   # one frame as text, for scripts and agents
+swarmrib-view --demo
+swarmrib-view runs/
+swarmrib-view runs/ --print 160x45
 ```
+
+`--demo` replays an invented run, `runs/` follows the newest `events*.jsonl` in that folder,
+and `--print` writes one frame as text for scripts and agents.
 
 - **One sentence on top** says how the run is doing: branches, what is running, what failed,
   a request that takes much longer than the others, the best score, how many
@@ -123,10 +126,13 @@ reuses 512-token blocks and recomputed the tail of the trunk on each branch.
 
 ```bash
 pip install 'swarmrib[tui] @ git+https://github.com/safzanpirani/swarmrib'
-swarmrib demo --out runs/demo/events.jsonl  # paced offline run on the simulated backend, no server needed
-swarmrib tui runs/                          # newest events*.jsonl under runs/, live
-swarmrib summary runs/demo/events.jsonl     # totals and most reused spans, no TUI
+swarmrib demo --out runs/demo/events.jsonl
+swarmrib tui runs/
+swarmrib summary runs/demo/events.jsonl
 ```
+
+`demo` is a paced offline run on the simulated backend and needs no server, `tui` follows the
+newest `events*.jsonl` under `runs/`, and `summary` prints totals and the most reused spans.
 
 Keys: `f` follow newest, `b` jump to best score, `d` hide collected, `e`/`c`
 expand or collapse, `q` quit. Picking a span yourself stops following.
