@@ -65,13 +65,15 @@ def test_anthropic_breakpoints_mark_request_and_deepest_branch_points():
     assert sum("cache_control" in blk for m in body["messages"] for blk in m["content"]) == 3
 
 
-def test_anthropic_never_exceeds_four_breakpoints():
+def test_anthropic_marks_the_request_and_the_three_deepest_branch_points():
     b = sr.AnthropicBackend("claude-x", api_key="k")
     n = sr.ctx().user("u0")
+    forks = []
     for i in range(8):
+        forks.append(n)
         n.add(f" side{i}")  # sibling makes n a branch point
         n = n.add(f" main{i}")
-    assert len(b.breakpoints(n)) == 4
+    assert b.breakpoints(n) == {x.id for x in (n, *forks[-3:])}
 
 
 async def test_anthropic_prefill_is_stripped_and_usage_is_normalised():
@@ -139,7 +141,8 @@ def test_anthropic_marks_last_nonblank_prefill_span_and_preserves_system_roles()
     prefix = sr.ctx("rules").user("q").assistant("answer  ", partial=True)
     node = prefix.add(" \n").add("\t")
     body = b.payload(node, max_tokens=5, temperature=0, stop=None)
-    assert b.breakpoints(node) == {prefix.id}
+    # a fork sends "answer  ", so only the span before it is the same text there
+    assert b.breakpoints(node) == {prefix.id, prefix.parent.id}
     assert [block["text"] for block in body["messages"][-1]["content"]] == ["answer"]
     assert "cache_control" in body["messages"][-1]["content"][0]
     assert body["temperature"] == 0

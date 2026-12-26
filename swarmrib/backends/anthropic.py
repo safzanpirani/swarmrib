@@ -12,7 +12,8 @@ so `keepalive()` keeps a trunk warm with one-token requests and `Tree.gc()`
 lets dead subtrees expire.
 
 An open assistant turn is sent as an assistant prefill. The API rejects
-trailing whitespace in a prefill, so it is stripped from the sent text.
+trailing whitespace in a prefill, so it is stripped from the sent text. A fork
+sends that whitespace, so the span before the prefill gets a breakpoint too.
 Some newer models do not accept prefills at all; the API error is surfaced.
 """
 
@@ -67,16 +68,19 @@ class AnthropicBackend(HttpBackend):
         return spans
 
     def breakpoints(self, node: Node) -> set[str]:
-        """Node ids that get `cache_control`: the request node plus the deepest branch points."""
+        """Node ids that get `cache_control`: the request node plus the deepest branch points.
+
+        An open turn that ends in whitespace adds the span before it."""
         return self._marks(self._spans(node))
 
     @staticmethod
     def _marks(path: list[Node]) -> set[str]:
         marks: list[str] = [path[-1].id] if path else []
+        stripped = bool(path) and path[-1].partial and path[-1].text[-1:].isspace()
         for n in reversed(path[:-1]):
             if len(marks) >= MAX_BREAKPOINTS:
                 break
-            if len(n.children()) >= 2:
+            if len(n.children()) >= 2 or (stripped and n is path[-2]):
                 marks.append(n.id)
         return set(marks)
 
