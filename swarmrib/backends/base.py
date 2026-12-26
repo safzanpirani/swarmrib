@@ -41,6 +41,8 @@ class Backend:
     min_warm_chars = 4000
     #: whether a request may end in an empty user turn; if not, a trunk that does is warmed from further up
     empty_turns = True
+    #: output tokens a warm request asks for
+    warm_tokens = 1
 
     async def generate(
         self,
@@ -53,8 +55,8 @@ class Backend:
         raise NotImplementedError
 
     async def warm(self, node: Node) -> Usage:
-        """Prefill `node`'s context into the cache and return the usage. Default: a 1-token generation."""
-        c = await self.generate(node, max_tokens=1, temperature=0.0, stop=None)
+        """Prefill `node`'s context into the cache and return the usage. Default: a generation of `warm_tokens`."""
+        c = await self.generate(node, max_tokens=self.warm_tokens, temperature=0.0, stop=None)
         return c.usage
 
     async def aclose(self) -> None:

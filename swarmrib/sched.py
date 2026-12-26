@@ -187,7 +187,7 @@ def keepalive(nodes: Iterable[Node], *, every: float = 270.0, backend: Backend |
     """Re-touch live nodes every `every` seconds so TTL caches (Anthropic) do not expire them.
 
     Collected nodes (`Tree.gc`) are skipped and the task ends once none are left.
-    Cancel the returned task to stop. Each touch is a one-token request that reads the cache.
+    Cancel the returned task to stop. Each touch is a `warm` request that reads the cache.
     A touch that fails is reported as a warning and tried again next time."""
     if every <= 0:
         raise ValueError("every must be positive")

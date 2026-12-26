@@ -71,6 +71,8 @@ class OpenAIBackend(HttpBackend):
         self.open_turns = open_turns
         self.extra = extra or {}
         self.min_warm_chars = min_warm_chars
+        if "openrouter.ai" in self.base_url:
+            self.warm_tokens = 16  # OpenAI's models refuse less there
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         super().__init__(headers=headers, timeout=timeout, transport=transport)
 

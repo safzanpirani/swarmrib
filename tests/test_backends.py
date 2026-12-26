@@ -33,6 +33,13 @@ async def test_openai_reads_cached_tokens_from_usage_details():
     assert seen[0]["messages"] == [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}]
 
 
+async def test_a_warm_request_behind_openrouter_asks_for_16_tokens():
+    seen = []
+    for url in ("https://openrouter.ai/api/v1", "http://x/v1"):
+        await sr.OpenAIBackend(url, "m", transport=_transport(seen, {"choices": [{"message": {"content": "hi"}}]})).warm(sr.ctx().user("q"))
+    assert [body["max_tokens"] for body in seen] == [16, 1]
+
+
 async def test_openai_reads_llamacpp_timings_and_continues_open_turns():
     seen = []
     reply = {
