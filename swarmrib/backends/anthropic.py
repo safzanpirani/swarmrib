@@ -1,7 +1,9 @@
 """Anthropic Messages API with explicit prompt-cache breakpoints.
 
 Each node becomes one content block, so a node is also a place a cache
-breakpoint can sit. A request carries at most four breakpoints:
+breakpoint can sit. The API refuses a user or system block of whitespace alone:
+such a span goes in front of the next one of its turn, and at the end of a turn
+it is left out. A request carries at most four breakpoints:
 
 - the last block of the request itself, so a later fork of this context hits, and
 - the deepest branch points on its path (nodes with two or more live children),
@@ -30,6 +32,18 @@ from .base import Completion, HttpBackend
 
 API = "https://api.anthropic.com/v1/messages"
 MAX_BREAKPOINTS = 4
+
+
+def _blank(role: str, text: str) -> bool:
+    return not text or (role != "assistant" and text.isspace())
+
+
+def _forks(n: Node) -> bool:
+    """Whether contexts part after this block. A blank span behind it is no block, so its forks count here."""
+    kids = n.children()
+    while len(kids) == 1 and _blank(kids[0].role, kids[0].text):
+        kids = kids[0].children()
+    return len(kids) >= 2
 
 
 class AnthropicBackend(HttpBackend):
@@ -61,18 +75,29 @@ class AnthropicBackend(HttpBackend):
         super().__init__(headers=headers, timeout=timeout, transport=transport)
 
     @staticmethod
-    def _spans(node: Node) -> list[Node]:
-        spans = [n for n in node.path() if n.text]
+    def _blocks(node: Node) -> list[tuple[Node, str]]:
+        """The spans that become blocks, with the text to send."""
+        blocks: list[tuple[Node, str]] = []
+        role = space = ""
+        for n in node.path():
+            if n.role != role:
+                # not added to the block before it: a warm trunk must start like its forks
+                role, space = n.role, ""
+            if _blank(n.role, n.text):
+                space += n.text
+            else:
+                blocks.append((n, space + n.text))
+                space = ""
         if node.open_turn:
-            while spans and spans[-1].role == "assistant" and spans[-1].text.isspace():
-                spans.pop()
-        return spans
+            while blocks and blocks[-1][0].role == "assistant" and blocks[-1][1].isspace():
+                blocks.pop()
+        return blocks
 
     def breakpoints(self, node: Node) -> set[str]:
         """Node ids that get `cache_control`: the request node plus the deepest branch points.
 
         An open turn that ends in whitespace adds the span before it."""
-        return self._marks(self._spans(node))
+        return self._marks([n for n, _ in self._blocks(node)])
 
     @staticmethod
     def _marks(path: list[Node]) -> set[str]:
@@ -81,25 +106,24 @@ class AnthropicBackend(HttpBackend):
         for n in reversed(path[:-1]):
             if len(marks) >= MAX_BREAKPOINTS:
                 break
-            if len(n.children()) >= 2 or (stripped and n is path[-2]):
+            if _forks(n) or (stripped and n is path[-2]):
                 marks.append(n.id)
         return set(marks)
 
     def payload(self, node: Node, *, max_tokens: int, temperature: float, stop: list[str] | None) -> dict[str, Any]:
-        # empty text is not sent, and a turn without any would let the assistant's turns around it run together
-        turns = [m for m in node.messages() if m["content"] or m["role"] == "user"]
+        # blank text is not sent, and a turn without any other would let the assistant's turns around it run together
+        turns = [m for m in node.messages() if m["role"] == "user" or not _blank(m["role"], m["content"])]
         for turn, after in zip(turns, [*turns[1:], None]):
-            if not turn["content"] and (after is None or after["role"] == "assistant"):
+            if _blank(turn["role"], turn["content"]) and (after is None or after["role"] == "assistant"):
                 raise ValueError(f"{node!r} has an empty user turn: Anthropic does not accept one, add text to it")
-        spans = self._spans(node)
-        marks = self._marks(spans)
+        blocks = self._blocks(node)
+        marks = self._marks([n for n, _ in blocks])
         cc = {"type": "ephemeral", "ttl": self.ttl}
         system: list[dict[str, Any]] = []
         messages: list[dict[str, Any]] = []
         leading = True
-        for i, n in enumerate(spans):
-            text = n.text
-            last = i == len(spans) - 1
+        for i, (n, text) in enumerate(blocks):
+            last = i == len(blocks) - 1
             if last and node.open_turn and n.role == "assistant":
                 text = text.rstrip()
             block: dict[str, Any] = {"type": "text", "text": text}

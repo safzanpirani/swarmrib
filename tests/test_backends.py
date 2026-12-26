@@ -309,3 +309,29 @@ def test_anthropic_refuses_an_empty_user_turn_that_was_answered():
     # an empty span is fine in a turn that has text
     assert roles(empty.add("more").add("").assistant("second").user("next")) == ["user", "assistant", "user", "assistant", "user"]
     assert roles(first.add("").user("next")) == ["user", "assistant", "user"]
+
+
+async def test_anthropic_sends_no_block_of_whitespace_alone():
+    seen = []
+    b = sr.AnthropicBackend("claude-x", api_key="k", transport=_transport(seen, {"content": [{"type": "text", "text": "hi"}]}))
+    b.min_warm_chars = 0
+    corpus = sr.ctx("rules", backend=b).system("\n").user("\n").add("corpus")
+    trunk = corpus.add("\n\n")
+    (reply, _) = await sr.gen([trunk.add("q1"), trunk.add("q2")])
+    await sr.gen(reply.user("\n").add("next").add(" "))
+    texts = [[[block["text"] for block in m["content"]] for m in body["messages"]] for body in seen]
+    # the warm request is the start of both questions
+    assert texts == [[["\ncorpus"]], [["\ncorpus", "\n\nq1"]], [["\ncorpus", "\n\nq2"]], [["\ncorpus", "\n\nq1"], ["hi"], ["\nnext"]]]
+    assert all(body["system"] == [{"type": "text", "text": "rules"}] for body in seen)
+    assert all("cache_control" in body["messages"][0]["content"][0] for body in seen)
+    with pytest.raises(ValueError, match="empty user turn"):
+        await sr.gen(reply.user(" \n"))
+
+
+async def test_anthropic_warms_a_blank_user_turn_from_further_up():
+    seen = []
+    b = sr.AnthropicBackend("claude-x", api_key="k", transport=_transport(seen, {"content": [{"type": "text", "text": "hi"}]}))
+    b.min_warm_chars = 0
+    blank = sr.ctx(backend=b).user("q").assistant("a").user("\n")
+    await sr.gen([blank.add("x"), blank.add("y")])
+    assert [body["messages"][-1]["content"][-1]["text"] for body in seen] == ["q", "\nx", "\ny"]

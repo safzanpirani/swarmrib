@@ -226,9 +226,10 @@ pays off on long trunks like the one in `fork_theories.py`.
   continuation needs a server that continues a trailing assistant message
   (llama.cpp, vLLM, SGLang). Hosted APIs that reject prefills cannot rewind
   into a reply.
-- The Anthropic backend strips trailing whitespace from prefills and omits
-  `temperature` on Claude models that reject it. In `native` mode the OpenAI
-  backend strips an echoed prefill; `flag` mode treats all returned text as new.
+- The Anthropic backend strips trailing whitespace from prefills, leaves out a
+  whitespace-only span at the end of a turn, and omits `temperature` on Claude
+  models that reject it. In `native` mode the OpenAI backend strips an echoed
+  prefill; `flag` mode treats all returned text as new.
 - `SimBackend` counts tokens as characters / 4; it compares schedules, not
   models.
 - Workspaces copy files only. Processes and kernel state are not forked.
