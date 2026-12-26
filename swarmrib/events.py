@@ -11,7 +11,8 @@ tail the file while the run is live:
     {"ev": "gc", "t": ..., "ids": [...]}
     {"ev": "revive", "t": ..., "id": ...}
 
-`node.text` is capped at TEXT_CAP characters; `chars` is always the full length.
+`t` is Unix time in seconds. `node.text` is capped at TEXT_CAP characters; `chars` is
+always the full length.
 """
 
 from __future__ import annotations
