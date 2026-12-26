@@ -216,6 +216,8 @@ res = await asyncio.to_thread(ws.run, args.cmd)   # res.metrics["ms"]
 
 The winner gets its result appended as a user turn and becomes the next
 trunk; the losers are collected with `tree.gc` and their workspaces dropped.
+The harness runs code the model wrote, with the rights of your account. For your
+own project use a machine or container where that is fine.
 
 Recorded run ([example-runs/autoresearch-toy-primes.md](example-runs/autoresearch-toy-primes.md)):
 baseline 409.47 ms, best 1.42 ms after round 0 (a bytearray sieve). Rounds 1
@@ -231,7 +233,8 @@ write the harness before you trust its numbers.
 ## 8. Use it from an agent's kernel
 
 In omp, run `%pip install git+https://github.com/safzanpirani/swarmrib` in an
-`eval` cell; top-level `await` works there, so the snippets above run as-is.
+`eval` cell; top-level `await` works there. The snippets above are excerpts: the
+names they use, such as `backend`, `corpus` and `LENSES`, are defined in `examples/`.
 In Prime Agent, install the package into the kernel venv. `SKILL.md` in the
 repository root describes the API and the backend facts above for an agent.
 
