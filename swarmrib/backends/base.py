@@ -65,8 +65,10 @@ class Backend:
 
 def _retry_after(value: str) -> float:
     """Seconds a `retry-after` header asks for: it holds a number of seconds or a date, which is always GMT."""
-    if value.isdecimal():
-        return int(value)
+    try:
+        return float(value)  # some gateways send fractions
+    except ValueError:
+        pass
     try:
         return parsedate_to_datetime(value).replace(tzinfo=timezone.utc).timestamp() - time.time()
     except ValueError:

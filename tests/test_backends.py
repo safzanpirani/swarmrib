@@ -272,6 +272,14 @@ async def test_retry_after_may_be_a_date(monkeypatch):
     assert pauses == []
 
 
+async def test_retry_after_may_be_a_fraction(monkeypatch):
+    q = sr.ctx().user("q")
+    ok = httpx.Response(200, json={"choices": [{"message": {"content": "hi"}}]})
+    transport, pauses = _answers(monkeypatch, httpx.Response(429, headers={"retry-after": "12.5"}), ok)
+    await _both(transport)[0].warm(q)
+    assert pauses == [12.5]
+
+
 async def test_sim_keeps_the_longer_entry_and_reports_its_latency():
     b = sr.SimBackend(capacity_chars=250, latency=0.01, reply=lambda node, seed: "r" * 100)
     q = sr.ctx(backend=b).user("q" * 100)
