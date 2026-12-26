@@ -1,6 +1,7 @@
 """swarmrib command line: view runs.
 
-    swarmrib tui [EVENTS]       watch a run (default: newest events*.jsonl under ./runs);
+    swarmrib tui [EVENTS]       watch a run (default: $SWARMRIB_EVENTS, then the newest
+                                events*.jsonl under ./runs);
                                 opens swarmrib-view (viewer/) when it is installed
     swarmrib summary [EVENTS]   print totals and the most reused spans
     swarmrib demo [--latency S] run a paced offline demo on the simulated backend and watch it
@@ -23,10 +24,11 @@ def newest_events(root: str = "runs") -> str | None:
 
 
 def _resolve(path: str | None) -> str:
-    if path and os.path.isdir(path):
-        path = newest_events(path)
-    elif path is None:
+    path = os.path.expanduser(path or os.environ.get("SWARMRIB_EVENTS") or "")
+    if not path:
         path = newest_events()
+    elif os.path.isdir(path):
+        path = newest_events(path)
     if not path:
         sys.exit("no events file: pass one, or run with events= / SWARMRIB_EVENTS set")
     return path

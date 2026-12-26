@@ -68,7 +68,9 @@ whole prompt (6.5 s per branch). The ledger makes that visible in one run.
 
 Pass `events="runs/x/events.jsonl"` to `ctx()` or set `SWARMRIB_EVENTS`, then run
 `swarmrib tui`. It opens `swarmrib-view`, a small Rust program (ratatui), when that is
-installed, and a Textual viewer otherwise.
+installed, and a Textual viewer otherwise. Without a path, `swarmrib tui` and
+`swarmrib summary` open `$SWARMRIB_EVENTS`, or the newest `events*.jsonl` under `runs/`
+when it is not set.
 
 ```bash
 cargo install --git https://github.com/safzanpirani/swarmrib swarmrib-view
