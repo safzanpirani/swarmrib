@@ -1002,7 +1002,7 @@ fn middle(area: Rect) -> Rect {
     Rect { y: area.y + area.height / 2, height: 1.min(area.height), ..area }
 }
 
-fn cut(s: &str, room: usize) -> String {
+pub fn cut(s: &str, room: usize) -> String {
     if s.width() <= room {
         return s.into();
     }

@@ -1,6 +1,7 @@
 //! The run as lanes on a time axis: one lane per branch, hanging where it forked off.
 
 use crate::model::{Model, Request};
+use crate::ui::cut;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -98,31 +99,48 @@ fn tries(m: &Model, gens: Vec<usize>) -> Vec<Vec<usize>> {
 /// The words in which branches of one fork differ.
 fn labels(m: &Model, branches: &[Vec<usize>]) -> Vec<String> {
     let paths: Vec<Vec<usize>> = branches.iter().map(|b| m.requests[b[0]].node.map(|n| m.path(n)).unwrap_or_default()).collect();
-    let shared = (0..).take_while(|&d| paths.iter().all(|p| p.get(d).is_some() && p.get(d) == paths[0].get(d))).count();
-    let texts: Vec<String> = paths
-        .iter()
-        .zip(branches)
-        .map(|(p, b)| match p.get(shared) {
-            Some(&n) => one_line(&m.nodes[n].text),
-            // The same context, asked several times: only the answers differ.
-            None => b.iter().find_map(|&r| m.requests[r].child).map(|c| one_line(&m.nodes[c].text)).unwrap_or_default(),
-        })
-        .collect();
-    let start = shared_words(&texts);
-    let rests: Vec<String> = texts.iter().map(|t| t[start..].split(' ').rev().collect::<Vec<_>>().join(" ")).collect();
-    let end = shared_words(&rests);
-    texts
-        .iter()
-        .zip(branches)
-        .map(|(t, b)| {
+    let mut out = vec![String::new(); branches.len()];
+    // Branches can part again before they ask anything: a name has up to three parts.
+    let mut todo = vec![((0..branches.len()).collect::<Vec<_>>(), 0)];
+    while let Some((group, level)) = todo.pop() {
+        let first = &paths[group[0]];
+        let same = |d: usize| first.get(d).is_some() && group.iter().all(|&i| paths[i].get(d) == first.get(d));
+        let shared = (0..).take_while(|&d| same(d)).count();
+        let texts: Vec<String> = group
+            .iter()
+            .map(|&i| match paths[i].get(shared) {
+                Some(&n) => one_line(&m.nodes[n].text),
+                // The same context, asked several times: only the answers differ.
+                None => branches[i].iter().find_map(|&r| m.requests[r].child).map(|c| one_line(&m.nodes[c].text)).unwrap_or_default(),
+            })
+            .collect();
+        let start = shared_words(&texts);
+        let rests: Vec<String> = texts.iter().map(|t| t[start..].split(' ').rev().collect::<Vec<_>>().join(" ")).collect();
+        let end = shared_words(&rests);
+        let mut below: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (&i, t) in group.iter().zip(&texts) {
             let own = t[start..t.len().saturating_sub(end).max(start)].trim().trim_end_matches([',', ';', ':']);
-            if own.is_empty() {
-                format!("#{}", m.requests[b[0]].rid)
-            } else {
-                own.to_string()
+            let own = if own.is_empty() { format!("#{}", m.requests[branches[i][0]].rid) } else { own.to_string() };
+            // The first parts are cut short, so that the last one stays in sight.
+            out[i] = if level == 0 { own } else { format!("{} · {own}", cut(&out[i], 12 * level)) };
+            if let Some(&n) = paths[i].get(shared) {
+                below.entry(n).or_default().push(i);
             }
-        })
-        .collect()
+        }
+        if level < 2 {
+            todo.extend(below.into_values().filter(|g| g.len() > 1).map(|g| (g, level + 1)));
+        }
+    }
+    let mut times: HashMap<String, usize> = HashMap::new();
+    for label in &out {
+        *times.entry(label.clone()).or_default() += 1;
+    }
+    for (label, b) in out.iter_mut().zip(branches) {
+        if times[label.as_str()] > 1 {
+            *label = format!("#{} {label}", m.requests[b[0]].rid);
+        }
+    }
+    out
 }
 
 /// Length of the words with which all texts begin.

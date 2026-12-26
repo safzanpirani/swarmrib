@@ -79,6 +79,28 @@ fn a_keepalive_touch_is_not_a_branch() {
 }
 
 #[test]
+fn branches_that_part_twice_or_get_the_same_answer_keep_apart_by_name() {
+    let names = |s: &str| lanes(&Model::fold(&events(s), f64::INFINITY)).into_iter().skip(1).map(|l| l.label).collect::<Vec<_>>();
+    let mut s = String::from("{\"ev\":\"node\",\"id\":\"t\",\"text\":\"trunk\"}\n");
+    for (i, premise) in ["slow disks", "bad clocks"].iter().enumerate() {
+        s += &format!("{{\"ev\":\"node\",\"id\":\"p{i}\",\"parent\":\"t\",\"text\":\"Assume {premise}\"}}\n");
+        for (j, what) in ["cats", "dogs"].iter().enumerate() {
+            s += &format!("{{\"ev\":\"node\",\"id\":\"q{i}{j}\",\"parent\":\"p{i}\",\"text\":\"Look at {what}\"}}\n");
+            s += &format!("{{\"ev\":\"req_start\",\"rid\":{},\"kind\":\"gen\",\"node\":\"q{i}{j}\"}}\n", i * 2 + j);
+        }
+    }
+    assert_eq!(names(&s), ["slow disks · cats", "slow disks · dogs", "bad clocks · cats", "bad clocks · dogs"]);
+    let twice = r#"{"ev":"node","id":"q","text":"question"}
+{"ev":"node","id":"a","text":"yes","parent":"q"}
+{"ev":"req_start","rid":1,"node":"q"}
+{"ev":"req_start","rid":2,"node":"q"}
+{"ev":"req_end","rid":1,"node":"q","child":"a"}
+{"ev":"req_end","rid":2,"node":"q","child":"a"}
+"#;
+    assert_eq!(names(twice), ["#1 yes", "#2 yes"]);
+}
+
+#[test]
 fn a_rewound_answer_forks_from_that_answer() {
     let m = Model::fold(
         &events(
