@@ -24,6 +24,9 @@ root.tree.gc(asks[:7])                             # the other branches, replies
 print(root.tree.ledger)
 ```
 
+`await` outside a function works in Jupyter, omp and `python -m asyncio`. In a
+script, put these lines in an `async def` and start it with `asyncio.run()`.
+
 ## Why
 
 Prime Agent, omp's `eval` and the original RLM setup all give the model a
@@ -60,7 +63,7 @@ have paid the 11.7 s prefill again, about 164 s for prefill alone.
 The same script against Strata's chat API on the same GPU (Qwen4-35B-A3B)
 reported 0 cached tokens on every fork: Strata reuses the KV cache only when a
 prompt extends the live conversation exactly, so any divergence recomputes the
-whole prompt (6.5 s per branch). The ledger makes that visible in one run.
+whole prompt (6.7 s per branch). The ledger makes that visible in one run.
 
 ## Watch a run
 
@@ -120,9 +123,9 @@ reuses 512-token blocks and recomputed the tail of the trunk on each branch.
 
 ```bash
 pip install 'swarmrib[tui] @ git+https://github.com/safzanpirani/swarmrib'
-swarmrib demo                        # paced offline run on the simulated backend, no server needed
-swarmrib tui runs/                   # newest events*.jsonl under runs/, live
-swarmrib summary runs/x/events.jsonl # totals and most reused spans, no TUI
+swarmrib demo --out runs/demo/events.jsonl  # paced offline run on the simulated backend, no server needed
+swarmrib tui runs/                          # newest events*.jsonl under runs/, live
+swarmrib summary runs/demo/events.jsonl     # totals and most reused spans, no TUI
 ```
 
 Keys: `f` follow newest, `b` jump to best score, `d` hide collected, `e`/`c`
