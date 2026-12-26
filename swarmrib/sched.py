@@ -50,13 +50,13 @@ def _check(node: Node) -> None:
         raise ValueError(f"{node!r} ends in a finished assistant turn: add a user turn, or rewind() to reopen it")
 
 
-def _warmable(node: Node) -> Node | None:
+def _warmable(node: Node, b: Backend) -> Node | None:
     """Nearest ancestor-or-self whose context is a valid request on its own."""
     n: Node | None = node
     while n is not None:
         msgs = n.messages()
-        # an empty user turn is only a place to fork from
-        asks = n.role == "user" and msgs[-1]["content"]
+        # not every server takes an empty user turn, but it is a place to fork from
+        asks = n.role == "user" and (b.empty_turns or msgs[-1]["content"])
         if asks or ((n.open_turn or n.role == "system") and any(msg["role"] == "user" for msg in msgs)):
             return n
         n = n.parent
@@ -65,10 +65,10 @@ def _warmable(node: Node) -> Node | None:
 
 async def warm(node: Node, *, backend: Backend | None = None, kind: str = "warm") -> Node | None:
     """Prefill `node`'s context (or its nearest valid ancestor) into the server's cache."""
-    target = _warmable(node)
+    b = _backend([node], backend)
+    target = _warmable(node, b)
     if target is None:
         return None
-    b = _backend([node], backend)
     log = target.tree.events
     rid = log.request_start(kind, target) if log is not None else 0
     try:
@@ -152,7 +152,7 @@ async def gen(
             d += 1
         trunk = first[d - 1]
         if limit > 1 and warm_trunks and len(group) > 1:
-            target = _warmable(trunk)
+            target = _warmable(trunk, b)
             if target is not None and target is not warmed and target.chars() >= b.min_warm_chars:
                 async with sem:
                     warmed = await warm(target, backend=b)
@@ -214,7 +214,7 @@ def keepalive(nodes: Iterable[Node], *, every: float = 270.0, backend: Backend |
             await asyncio.sleep(delay)
             t0 = time.monotonic()
             # replies of one trunk share its cache entry: touch it once
-            trunks = dict.fromkeys(_warmable(t) for t in targets if t.alive)
+            trunks = dict.fromkeys(_warmable(t, _backend([t], backend)) for t in targets if t.alive)
             await _parallel(touch(t) for t in trunks if t is not None)
             delay = max(0.0, every - (time.monotonic() - t0))
 

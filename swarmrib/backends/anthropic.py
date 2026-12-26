@@ -35,6 +35,7 @@ MAX_BREAKPOINTS = 4
 class AnthropicBackend(HttpBackend):
     name = "anthropic"
     min_warm_chars = 8000  # below ~2K tokens the API does not cache at all
+    empty_turns = False
 
     def __init__(
         self,

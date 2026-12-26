@@ -36,6 +36,8 @@ class Backend:
     concurrency = 1
     #: rough prompt size (in characters) below which warming a trunk is not worth a request
     min_warm_chars = 4000
+    #: whether a request may end in an empty user turn; if not, a trunk that does is warmed from further up
+    empty_turns = True
 
     async def generate(
         self,

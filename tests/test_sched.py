@@ -230,6 +230,14 @@ async def test_questions_that_share_only_a_system_prompt_are_not_warmed():
     assert root.tree.ledger.totals(["warm"])["requests"] == 0
 
 
+async def test_an_empty_user_turn_is_warmed_as_a_shared_trunk():
+    root = sr.ctx(TRUNK, backend=sr.SimBackend(latency=0.01))
+    await sr.gen(root.user("").fork(4, lambda i, n: n.add(f"q{i}")))
+    led = root.tree.ledger
+    assert led.totals(["warm"])["requests"] == 1
+    assert led.totals(["gen"])["hit_rate"] > 0.99
+
+
 async def test_warm_threshold_counts_the_whole_path():
     for limit, warms in ((101, 1), (102, 0)):
         root = sr.ctx("s" * 50, backend=sr.SimBackend(min_warm_chars=limit))
