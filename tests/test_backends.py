@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx
@@ -159,3 +160,18 @@ async def test_http_errors_and_redirects_name_the_status_and_the_answer(status):
     for b in _both(httpx.MockTransport(lambda request: httpx.Response(status, text="use another address"))):
         with pytest.raises(RuntimeError, match=f"answered {status}: use another address"):
             await b.warm(sr.ctx().user("q"))
+
+
+def test_a_backend_works_in_a_second_event_loop(monkeypatch):
+    async def handle(self, request):
+        # a real connection fails like this once the loop it was opened in is closed
+        if self.__dict__.setdefault("loop", asyncio.get_running_loop()) is not asyncio.get_running_loop():
+            raise RuntimeError("Event loop is closed")
+        return httpx.Response(200, json={"choices": [{"message": {"content": "hi"}}], "content": [{"type": "text", "text": "hi"}]})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+    for b in _both(None):
+        q = sr.ctx(backend=b).user("q")
+        asyncio.run(sr.warm(q))
+        (out,) = asyncio.run(sr.gen(q))
+        assert out.text == "hi"

@@ -28,7 +28,7 @@ from typing import Any
 import httpx
 
 from ..node import Node, Usage
-from .base import Backend, Completion
+from .base import Completion, HttpBackend
 
 
 def _cached_tokens(body: dict[str, Any]) -> int:
@@ -43,7 +43,7 @@ def _cached_tokens(body: dict[str, Any]) -> int:
 EMULATE_NUDGE = "Continue your previous message from exactly where it stops. Do not repeat any of it and do not comment on this request."
 
 
-class OpenAIBackend(Backend):
+class OpenAIBackend(HttpBackend):
     name = "openai"
 
     def __init__(
@@ -72,7 +72,7 @@ class OpenAIBackend(Backend):
         self.extra = extra or {}
         self.min_warm_chars = min_warm_chars
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        self._http = httpx.AsyncClient(headers=headers, timeout=timeout, transport=transport)
+        super().__init__(headers=headers, timeout=timeout, transport=transport)
 
     def payload(self, node: Node, *, max_tokens: int, temperature: float, stop: list[str] | None) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -102,7 +102,7 @@ class OpenAIBackend(Backend):
     async def generate(self, node: Node, *, max_tokens: int, temperature: float, stop: list[str] | None) -> Completion:
         body = self.payload(node, max_tokens=max_tokens, temperature=temperature, stop=stop)
         t0 = time.monotonic()
-        r = await self._http.post(f"{self.base_url}/chat/completions", json=body)
+        r = await self._post(f"{self.base_url}/chat/completions", body)
         if not r.is_success:
             raise RuntimeError(f"{self.base_url} answered {r.status_code}: {r.text[:500]}")
         data = r.json()
@@ -121,6 +121,3 @@ class OpenAIBackend(Backend):
             if prefix and text.startswith(prefix):
                 text = text[len(prefix) :]
         return Completion(text=text, usage=usage, finish=choice.get("finish_reason") or "", raw=data)
-
-    async def aclose(self) -> None:
-        await self._http.aclose()

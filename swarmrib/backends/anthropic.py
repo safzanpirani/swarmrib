@@ -25,13 +25,13 @@ from typing import Any
 import httpx
 
 from ..node import Node, Usage
-from .base import Backend, Completion
+from .base import Completion, HttpBackend
 
 API = "https://api.anthropic.com/v1/messages"
 MAX_BREAKPOINTS = 4
 
 
-class AnthropicBackend(Backend):
+class AnthropicBackend(HttpBackend):
     name = "anthropic"
     min_warm_chars = 8000  # below ~2K tokens the API does not cache at all
 
@@ -56,7 +56,7 @@ class AnthropicBackend(Backend):
         self.concurrency = concurrency
         self.url = url
         headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
-        self._http = httpx.AsyncClient(headers=headers, timeout=timeout, transport=transport)
+        super().__init__(headers=headers, timeout=timeout, transport=transport)
 
     @staticmethod
     def _spans(node: Node) -> list[Node]:
@@ -119,7 +119,7 @@ class AnthropicBackend(Backend):
     async def generate(self, node: Node, *, max_tokens: int, temperature: float, stop: list[str] | None) -> Completion:
         body = self.payload(node, max_tokens=max_tokens, temperature=temperature, stop=stop)
         t0 = time.monotonic()
-        r = await self._http.post(self.url, json=body)
+        r = await self._post(self.url, body)
         if not r.is_success:
             raise RuntimeError(f"Anthropic answered {r.status_code}: {r.text[:500]}")
         data = r.json()
@@ -135,6 +135,3 @@ class AnthropicBackend(Backend):
         )
         text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
         return Completion(text=text, usage=usage, finish=data.get("stop_reason") or "", raw=data)
-
-    async def aclose(self) -> None:
-        await self._http.aclose()
