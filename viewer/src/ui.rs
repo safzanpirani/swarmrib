@@ -242,7 +242,7 @@ impl App {
             }
             KeyCode::Char('d') => self.hide = !self.hide,
             KeyCode::Char('b') => {
-                if let Some(n) = self.m().best() {
+                if let Some(&n) = self.m().best().first() {
                     self.pick_node(n);
                 }
             }
@@ -421,11 +421,15 @@ impl App {
             let text = format!("#{} takes {} so far, others took {}", m.requests[r].rid, took(for_), took(usual));
             out.push(vec![Span::styled(text, Style::new().fg(color(Sort::Fresh)).bold())]);
         }
-        if let Some(l) = m.best().and_then(|n| Some((n, self.lane_of(m.nodes[n].made_by?)?))) {
-            let (n, lane) = l;
+        let best = m.best();
+        let whose = match best[..] {
+            [n] => m.nodes[n].made_by.and_then(|r| self.lane_of(r)).map(|l| cut(&self.lanes[l].label, 34)),
+            _ => Some(format!("shared by {} nodes", best.len())),
+        };
+        if let Some((&n, whose)) = best.first().zip(whose) {
             out.push(vec![
                 Span::styled(format!("best ★{}", score(m.nodes[n].score.unwrap())), Style::new().fg(GOLD).bold()),
-                Span::styled(format!(" {}", cut(&self.lanes[lane].label, 34)), SOFT),
+                Span::styled(format!(" {whose}"), SOFT),
             ]);
         }
         let (work, wall) = busy(m, until);
@@ -637,7 +641,7 @@ impl App {
         let m = self.m();
         let l = &self.lanes[lane];
         let known = || l.requests.iter().filter_map(|&r| m.requests.get(r));
-        let best = m.best().and_then(|n| m.nodes[n].made_by).is_some_and(|r| l.requests.contains(&r));
+        let best = m.best().iter().any(|&n| m.nodes[n].made_by.is_some_and(|r| l.requests.contains(&r)));
         let (mark, tone) = if known().any(|r| r.to.is_none()) && self.moving(now) {
             (self.spin(lane), color(Sort::Running))
         } else if self.stopped(l) {
@@ -666,13 +670,14 @@ impl App {
         let m = self.m();
         let known: Vec<_> = self.lanes[lane].requests.iter().filter_map(|&r| m.requests.get(r)).collect();
         let top = known.iter().filter_map(|r| m.nodes[r.child?].score).filter(|s| s.is_finite()).reduce(f64::max);
-        let best = m.best().and_then(|n| m.nodes[n].score);
+        let best = m.best();
         let span = if let Some(r) = known.iter().find(|r| r.to.is_none()) {
             Span::styled(took(until - r.from), Style::new().fg(color(Sort::Running)))
         } else if self.stopped(&self.lanes[lane]) {
             Span::styled("failed", Style::new().fg(color(Sort::Failed)))
         } else if let Some(s) = top {
-            let style = if Some(s) == best { Style::new().fg(GOLD).bold() } else { Style::new().fg(SOFT) };
+            let first = known.iter().filter_map(|r| r.child).any(|n| best.contains(&n) && m.nodes[n].score == top);
+            let style = if first { Style::new().fg(GOLD).bold() } else { Style::new().fg(SOFT) };
             Span::styled(format!("★{}", score(s)), style)
         } else {
             return;

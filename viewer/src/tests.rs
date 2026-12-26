@@ -223,6 +223,27 @@ fn keys_walk_through_requests_and_the_tree() {
 }
 
 #[test]
+fn several_nodes_can_share_the_best_score_but_collected_ones_do_not_count() {
+    let mut a = app(events(LOOKS));
+    a.feed(events(
+        r#"{"ev":"score","t":3,"id":"a1","score":1.0}
+{"ev":"score","t":3,"id":"a2","score":1.0}
+"#,
+    ));
+    let s = frame(&mut a, 160, 45, 3.0);
+    assert!(s.contains("best ★1 shared by 2 nodes") && s.contains("★ cats") && s.contains("★ dogs"), "{s}");
+    a.key(ratatui::crossterm::event::KeyCode::Char('b').into());
+    assert_eq!(a.pick.node, Some(3));
+    a.feed(events(
+        r#"{"ev":"score","t":4,"id":"a2","score":2.0}
+{"ev":"gc","t":4,"ids":["a2"]}
+"#,
+    ));
+    let s = frame(&mut a, 160, 45, 4.0);
+    assert!(s.contains("best ★1 cats") && s.contains("★ cats") && !s.contains("★ dogs"), "{s}");
+}
+
+#[test]
 fn a_replay_runs_to_the_end_and_keeps_every_lane_in_its_place() {
     let mut a = app(demo());
     let last = demo().last().unwrap().t;

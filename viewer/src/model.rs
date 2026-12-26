@@ -257,12 +257,13 @@ impl Model {
             .collect()
     }
 
-    /// The node with the best score, unless several share it.
-    pub fn best(&self) -> Option<usize> {
-        (0..self.nodes.len())
-            .filter(|&i| self.nodes[i].score.is_some_and(f64::is_finite))
-            .max_by(|&a, &b| self.nodes[a].score.partial_cmp(&self.nodes[b].score).unwrap())
-            .filter(|&top| self.nodes.iter().filter(|n| n.score == self.nodes[top].score).count() == 1)
+    /// The live nodes with the best score, the one written first in front.
+    pub fn best(&self) -> Vec<usize> {
+        let score = |i: usize| self.nodes[i].score.filter(|s| self.nodes[i].alive && s.is_finite());
+        let Some(top) = (0..self.nodes.len()).filter_map(score).reduce(f64::max) else {
+            return vec![];
+        };
+        (0..self.nodes.len()).filter(|&i| score(i) == Some(top)).collect()
     }
 }
 
