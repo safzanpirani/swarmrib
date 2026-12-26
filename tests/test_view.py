@@ -166,6 +166,8 @@ def test_the_span_panel_counts_the_text_the_log_left_out():
     m = RunModel()
     m.apply({"ev": "node", "id": "a", "role": "user", "chars": 120_000, "text": "x" * 20_000, "trunc": True})
     assert "117,000 more chars" in detail_text(m, "a").plain
+    m.apply({"ev": "node", "id": "b", "role": "user", "chars": 120_000, "text": "x" * 1_000, "trunc": True})
+    assert "119,000 more chars" in detail_text(m, "b").plain
 
 
 async def test_tui_shows_the_run_and_jumps_to_the_best_score(tmp_path):
