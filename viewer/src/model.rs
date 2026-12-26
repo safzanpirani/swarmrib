@@ -222,10 +222,9 @@ impl Model {
                 self.requests[..before].iter().rposition(|r| r.child == Some(i) && !r.warm() && r.error.is_none())
             };
         }
-        self.nodes[n.parent?].children.iter().filter(|&&s| s != i).find_map(|&s| {
-            let s = &self.nodes[s];
-            s.made_by.filter(|&q| q < before && !n.text.is_empty() && s.text.starts_with(n.text.as_ref()))
-        })
+        let whole = |s: &Node| s.made_by.is_some() && !n.text.is_empty() && s.text.starts_with(n.text.as_ref());
+        let siblings = &self.nodes[n.parent?].children;
+        siblings.iter().filter(|&&s| s != i && whole(&self.nodes[s])).find_map(|&s| self.writer(s, before))
     }
 
     /// Which part of the context came from cache. Servers report a token count only, so this

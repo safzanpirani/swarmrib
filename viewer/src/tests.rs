@@ -343,6 +343,25 @@ fn duplicate_answers_keep_the_previous_writer_as_the_origin_of_earlier_requests(
 }
 
 #[test]
+fn a_rewind_keeps_its_origin_when_the_same_answer_is_written_again() {
+    let m = Model::fold(
+        &events(
+            r#"{"ev":"node","id":"q","text":"question"}
+{"ev":"node","id":"a","text":"one two","parent":"q"}
+{"ev":"node","id":"p","text":"one","parent":"q","partial":true}
+{"ev":"req_end","rid":1,"node":"q","child":"a"}
+{"ev":"req_start","rid":2,"node":"p"}
+{"ev":"req_end","rid":3,"node":"q","child":"a"}
+{"ev":"req_start","rid":4,"node":"p"}
+"#,
+        ),
+        f64::INFINITY,
+    );
+    assert_eq!(m.origin(1), Some(0));
+    assert_eq!(m.origin(3), Some(2));
+}
+
+#[test]
 fn long_unicode_spans_and_extreme_counts_still_show_the_reply() {
     let reply = "界".repeat(2500);
     let mut a = app(events(&format!(
