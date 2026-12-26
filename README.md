@@ -89,10 +89,10 @@ and `--print` writes one frame as text for scripts and agents.
   a request that takes much longer than the others, the best score, how many
   requests ran at a time, and the share of the prompt that came from cache.
 - **The timeline** has one lane per branch, hanging where it forked off and named by the
-  words that set it apart. Green came from cache, orange was computed again, purple
-  warmed the cache, red failed, blue is running. Pale lanes were collected. A dotted
-  line is a branch that waited for its turn. Time in which nothing ran is cut short (≈).
-  Many branches share the space at half height.
+  words that set it apart. A lane six or more levels deep also shows its level. Green came
+  from cache, orange was computed again, purple warmed the cache, red failed, blue is
+  running. Pale lanes were collected. A dotted line is a branch that waited for its turn.
+  Time in which nothing ran is cut short (≈). Many branches share the space at half height.
 - **Below**, the context tree, indented only where it forks, and the picked request:
   its cache split (an estimate, see below) and the start of its text.
 

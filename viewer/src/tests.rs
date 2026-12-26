@@ -101,6 +101,21 @@ fn branches_that_part_twice_or_get_the_same_answer_keep_apart_by_name() {
 }
 
 #[test]
+fn lanes_deeper_than_the_indent_show_their_level() {
+    let mut s = String::new();
+    for i in 1..8 {
+        let before = i - 1;
+        s += &format!("{{\"ev\":\"node\",\"t\":{i},\"id\":\"l{i}\",\"parent\":\"a{before}\",\"text\":\"go left\"}}\n");
+        s += &format!("{{\"ev\":\"node\",\"t\":{i},\"id\":\"r{i}\",\"parent\":\"a{before}\",\"text\":\"go right\"}}\n");
+        s += &format!("{{\"ev\":\"node\",\"t\":{i},\"id\":\"a{i}\",\"parent\":\"l{i}\",\"text\":\"on\"}}\n");
+        s += &format!("{{\"ev\":\"req_end\",\"t\":{i},\"rid\":{},\"kind\":\"gen\",\"node\":\"l{i}\",\"child\":\"a{i}\"}}\n", i * 2);
+        s += &format!("{{\"ev\":\"req_end\",\"t\":{i},\"rid\":{},\"kind\":\"gen\",\"node\":\"r{i}\"}}\n", i * 2 + 1);
+    }
+    let s = frame(&mut app(events(&s)), 100, 40, 9.0);
+    assert!(s.contains("      6   left") && s.contains("      7   left") && !s.contains("5   left"), "{s}");
+}
+
+#[test]
 fn a_rewound_answer_forks_from_that_answer() {
     let m = Model::fold(
         &events(

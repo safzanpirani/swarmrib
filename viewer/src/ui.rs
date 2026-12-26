@@ -657,10 +657,11 @@ impl App {
             _ if quiet || self.dropped(lane) => FAINT,
             _ => mix(TEXT, BG, 0.2),
         };
-        let indent = "  ".repeat(l.depth.saturating_sub(1).min(4));
+        // The indent ends at the fifth level, or no room is left for the name. Deeper lanes give their level.
+        let indent = if l.depth > 5 { format!("{:>7} ", l.depth) } else { "  ".repeat(l.depth.saturating_sub(1)) };
         let room = (area.width as usize).saturating_sub(indent.len() + 2);
         let words = Line::from(vec![
-            Span::raw(indent),
+            Span::styled(indent, FAINT),
             Span::styled(format!("{mark} "), Style::new().fg(tone)),
             Span::styled(cut(&l.label, room), if picked { Style::new().fg(ink).bold() } else { Style::new().fg(ink) }),
         ]);
