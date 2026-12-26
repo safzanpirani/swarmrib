@@ -113,6 +113,9 @@ async def main() -> None:
         asks = best["node"].fork(args.width, lambda i, n, d=d: n.add(f"\nThis attempt: try {direction(d, i, args.width)}."))
         try:
             outs = await sr.gen(asks, max_tokens=args.max_tokens, temperature=0.8)
+        except asyncio.CancelledError:
+            stopped = f"stopped in round {d} with Ctrl-C"
+            break
         except Exception as exc:  # noqa: BLE001 - keep what the earlier rounds found
             stopped = f"stopped in round {d}, a request failed: {exc!r}"
             break
@@ -120,11 +123,15 @@ async def main() -> None:
         async def evaluate(i: int, out: sr.Node, d=d, best=best) -> dict:
             code = extract(out.text)
             ws = best["ws"].fork(f"sr{stamp}-d{d}-{i}")
-            if code is None:
-                res = sr.RunResult(code=1, output="no fenced code block in the reply")
-            else:
-                ws.write(args.file, code)
-                res = harness(ws, args.cmd)
+            try:
+                if code is None:
+                    res = sr.RunResult(code=1, output="no fenced code block in the reply")
+                else:
+                    ws.write(args.file, code)
+                    res = harness(ws, args.cmd)
+            except BaseException:
+                ws.drop()
+                raise
             value = res.metrics.get(args.metric) if res.ok else None
             out.score = -sign * value if value is not None else None
             note = f"METRIC {args.metric}={value:g}" if value is not None else "FAILED:\n" + res.output[-1500:]
@@ -139,7 +146,15 @@ async def main() -> None:
             }
 
         # one at a time: parallel benchmark runs would skew each other's timings
-        results = [await evaluate(i, o) for i, o in enumerate(outs)]
+        results = []
+        try:
+            for i, o in enumerate(outs):
+                results.append(await evaluate(i, o))
+        except KeyboardInterrupt:
+            for r in results:
+                r["ws"].drop()
+            stopped = f"stopped in round {d} with Ctrl-C"
+            break
         results.sort(key=lambda r: r["score"])
         for r in results:
             print(f"  depth {d} {r['note'].splitlines()[0]:<24} {r['idea'][:90]}")
