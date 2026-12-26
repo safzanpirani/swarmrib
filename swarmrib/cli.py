@@ -64,9 +64,10 @@ def cmd_summary(path: str) -> None:
 def cmd_demo(latency: float, out: str | None) -> None:
     from .view.demo import run_demo
 
-    path = out or os.path.join(tempfile.mkdtemp(prefix="swarmrib-demo-"), "events.jsonl")
+    path = os.path.expanduser(out) if out else os.path.join(tempfile.mkdtemp(prefix="swarmrib-demo-"), "events.jsonl")
     app = _viewer(path)
     try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "x"):
             pass
     except OSError as exc:
