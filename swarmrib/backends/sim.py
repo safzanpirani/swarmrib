@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 
@@ -63,7 +64,11 @@ class SimBackend(Backend):
         return best
 
     def _insert(self, text: str) -> None:
-        # a longer entry covers every prefix of it; drop entries it subsumes
+        # a longer entry covers every prefix of it: keep that one, or drop the entries this one covers
+        cover = next((k for k in self._cache if k.startswith(text)), None)
+        if cover is not None:
+            self._cache.move_to_end(cover)
+            return
         for k in [k for k in self._cache if text.startswith(k)]:
             del self._cache[k]
         self._cache[text] = None
@@ -75,6 +80,7 @@ class SimBackend(Backend):
         cached = self._lookup(prompt)
         self._calls += 1
         seed = self._calls
+        t0 = time.monotonic()
         if self.latency:
             await asyncio.sleep(self.latency)
         if self._reply is not None:
@@ -89,5 +95,6 @@ class SimBackend(Backend):
             prompt_tokens=len(prompt) // cpt,
             cached_tokens=cached // cpt,
             output_tokens=len(text) // cpt,
+            seconds=time.monotonic() - t0,
         )
         return Completion(text=text, usage=usage, finish="stop")

@@ -220,3 +220,13 @@ async def test_errors_that_stay_are_raised(monkeypatch):
         with pytest.raises(RuntimeError, match=f"answered {status}: no"):
             await _both(transport)[0].warm(q)
         assert pauses == []
+
+
+async def test_sim_keeps_the_longer_entry_and_reports_its_latency():
+    b = sr.SimBackend(capacity_chars=250, latency=0.01, reply=lambda node, seed: "r" * 100)
+    q = sr.ctx(backend=b).user("q" * 100)
+    (out,) = await sr.gen(q)
+    assert out.usage.seconds > 0.005
+    await sr.warm(q)  # a prefix of the entry above; as an entry of its own it would push that one out
+    c = await b.generate(out.user("next"), max_tokens=1, temperature=0, stop=None)
+    assert c.usage.cached_tokens >= 50
