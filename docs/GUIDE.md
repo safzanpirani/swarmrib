@@ -46,7 +46,8 @@ servers; only the first one makes forks cheap.
 
 The examples are in the repository, so clone it, and run every command of this
 guide in that folder. You need Python 3.10 or newer; the `python3` in Apple's
-command line tools is older.
+command line tools is older. The commands are for a Unix shell; swarmrib is not
+tested on Windows.
 
 ```bash
 git clone https://github.com/safzanpirani/swarmrib && cd swarmrib

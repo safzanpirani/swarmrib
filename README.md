@@ -135,7 +135,9 @@ pip install git+https://github.com/safzanpirani/swarmrib
 ```
 
 Python 3.10+, one dependency (`httpx`). The Textual viewer needs the `tui` extra
-(`textual`); `swarmrib-view` needs only itself.
+(`textual`); `swarmrib-view` needs only itself. Tested on macOS and Linux, not on
+Windows: the commands here are for a Unix shell, and a benchmark that runs into
+its time limit may keep running there.
 
 ## Backends
 
