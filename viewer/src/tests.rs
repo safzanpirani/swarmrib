@@ -51,6 +51,33 @@ fn every_request_stands_in_one_lane_below_its_origin() {
     assert_eq!(again.label, "the thread pool");
 }
 
+const LOOKS: &str = r#"{"ev":"run","t":0}
+{"ev":"node","t":0,"id":"t","text":"trunk"}
+{"ev":"node","t":0,"id":"u1","parent":"t","text":"Look at cats"}
+{"ev":"node","t":0,"id":"u2","parent":"t","text":"Look at dogs"}
+{"ev":"req_start","t":1,"rid":1,"kind":"gen","node":"u1"}
+{"ev":"req_start","t":1,"rid":2,"kind":"gen","node":"u2"}
+{"ev":"node","t":2,"id":"a1","parent":"u1","text":"soft"}
+{"ev":"node","t":2,"id":"a2","parent":"u2","text":"loud"}
+{"ev":"req_end","t":2,"rid":1,"kind":"gen","node":"u1","child":"a1"}
+{"ev":"req_end","t":2,"rid":2,"kind":"gen","node":"u2","child":"a2"}
+"#;
+
+#[test]
+fn a_keepalive_touch_is_not_a_branch() {
+    let mut e = events(LOOKS);
+    e.extend(events(
+        r#"{"ev":"req_start","t":3,"rid":3,"kind":"keepalive","node":"t"}
+{"ev":"req_end","t":4,"rid":3,"kind":"keepalive","node":"t"}
+"#,
+    ));
+    let m = Model::fold(&e, f64::INFINITY);
+    let l = lanes(&m);
+    assert_eq!(l.iter().map(|l| l.label.as_str()).collect::<Vec<_>>(), ["trunk", "cats", "dogs"]);
+    assert_eq!(l[0].requests, [2]);
+    assert_eq!(sort_of(&m.requests[2]), Sort::Warm);
+}
+
 #[test]
 fn a_rewound_answer_forks_from_that_answer() {
     let m = Model::fold(

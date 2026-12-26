@@ -73,7 +73,7 @@ pub struct Request {
 
 impl Request {
     pub fn warm(&self) -> bool {
-        self.kind == "warm"
+        matches!(self.kind.as_str(), "warm" | "keepalive")
     }
 }
 
