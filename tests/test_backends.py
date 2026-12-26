@@ -230,3 +230,26 @@ async def test_sim_keeps_the_longer_entry_and_reports_its_latency():
     await sr.warm(q)  # a prefix of the entry above; as an entry of its own it would push that one out
     c = await b.generate(out.user("next"), max_tokens=1, temperature=0, stop=None)
     assert c.usage.cached_tokens >= 50
+
+
+async def test_openai_reads_the_key_file_when_the_key_is_empty(tmp_path):
+    key_file = tmp_path / "key"
+    key_file.write_text("secret\n")
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("authorization"))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "hi"}}]})
+
+    for key in (None, ""):
+        b = sr.OpenAIBackend("http://x/v1", "m", api_key=key, api_key_file=str(key_file), transport=httpx.MockTransport(handler))
+        await b.warm(sr.ctx().user("q"))
+    assert seen == ["Bearer secret"] * 2
+
+
+def test_anthropic_from_env_accepts_the_general_key(monkeypatch):
+    for name in ("ANTHROPIC_API_KEY", "SWARMRIB_API_KEY_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SWARMRIB_BACKEND", "anthropic")
+    monkeypatch.setenv("SWARMRIB_API_KEY", "general")
+    assert sr.from_env()._http.headers["x-api-key"] == "general"

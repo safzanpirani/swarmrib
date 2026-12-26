@@ -60,7 +60,7 @@ class OpenAIBackend(HttpBackend):
         min_warm_chars: int = 4000,
         transport: httpx.AsyncBaseTransport | None = None,
     ):
-        if api_key is None and api_key_file:
+        if not api_key and api_key_file:
             with open(os.path.expanduser(api_key_file)) as f:
                 api_key = f.read().strip()
         self.base_url = base_url.rstrip("/")
