@@ -154,7 +154,7 @@ The six re-forks took 1.0 to 1.8 s each. The full output of both rounds is in
 ## 6. Collect what you abandoned and read the ledger
 
 ```python
-root.tree.gc([a for a in first if a is not pick])
+root.tree.gc([a for a in asks if a is not pick.parent])  # each question with its reply
 print(root.tree.ledger)
 ```
 

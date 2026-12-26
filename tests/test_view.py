@@ -140,7 +140,9 @@ async def test_demo_run_reuses_the_trunk(tmp_path):
     assert m.totals["gen"].hit > 0.9
     hot = m.hottest(1)[0]
     assert hot.role == "user" and hot.chars > 50_000 and hot.reused >= 8
-    assert any(not n.alive for n in m.nodes.values())
+    # a collected branch goes with its question
+    ends = [(m.nodes[r.node].alive, m.nodes[r.child].alive) for r in m.requests.values() if r.kind == "gen"]
+    assert set(ends) == {(True, True), (False, False)}
 
 
 async def test_demo_replies_answer_their_prompt(tmp_path):

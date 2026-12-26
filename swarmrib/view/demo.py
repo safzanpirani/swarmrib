@@ -62,11 +62,11 @@ async def _play(root, rnd: random.Random) -> None:
     second = await gen(alts, max_tokens=120)
     for a in second:
         a.score = round(rnd.uniform(0.3, 1.0), 2)
-    root.tree.gc([a for a in first if a is not pick])
+    root.tree.gc([a for a in asks if a is not pick.parent])  # each question with its reply
 
     best = max(second, key=lambda a: a.score or 0)
     follow = best.fork(3, lambda i, n: n.user(f"Test that theory against `{['call_soon', 'call_later', 'run_in_executor'][i]}`."))
     third = await gen(follow, max_tokens=120)
     for a in third:
         a.score = round(rnd.uniform(0.4, 1.0), 2)
-    root.tree.gc([a for a in second if a is not best])
+    root.tree.gc([a for a in alts if a is not best.parent])

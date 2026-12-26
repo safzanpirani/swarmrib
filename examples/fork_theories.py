@@ -133,8 +133,8 @@ async def main() -> None:
     except Exception as exc:  # noqa: BLE001 - round 1 is worth a report
         failed = f"round 2 failed: {exc!r}"
 
-    # 4. drop the first-round branches nobody continued
-    dropped = root.tree.gc([a for a in first if a is not pick])
+    # 4. drop the first-round branches nobody continued, each question with its reply
+    dropped = root.tree.gc([a for a in asks if a is not pick.parent])
     print(f"collected {dropped} nodes from abandoned branches")
 
     root.tree.events.close()

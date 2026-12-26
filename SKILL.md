@@ -29,6 +29,7 @@ print(root.tree.ledger)                 # prompt, cached, fresh tokens per kind
 - `gen(nodes, n=k)` samples k continuations per node in one tree and returns them in input order.
 - A node ending in a finished assistant turn cannot be generated from: add a user turn or `rewind()`.
 - Scores are yours: set `node.score`, then `tree.best(k)`.
+- `gc` drops a node and all below it. To drop a branch with its question, pass `reply.parent`.
 - `sr.keepalive(nodes, every=270)` re-touches trunks on TTL caches (Anthropic 5m); `gc` stops it for collected nodes.
 - `sr.Workspace(repo).fork(name)` gives a branch its own checkout (ovnfs if installed, else a copy);
   `ws.run(cmd)` returns `.metrics` parsed from `METRIC name=value` lines.

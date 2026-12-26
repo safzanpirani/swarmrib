@@ -20,7 +20,7 @@ if cut is None:
     raise ValueError("branch 7 did not state an assumption")
 alts = outs[7].rewind(cut).fork(6, lambda i, n: n.assistant(f"Assumption: {ALTS[i]}.\n", partial=True))
 await sr.gen(alts)                                 # 6 continuations from inside that turn
-root.tree.gc([o for o in outs if o is not outs[7]])
+root.tree.gc(asks[:7])                             # the other branches, replies included
 print(root.tree.ledger)
 ```
 
