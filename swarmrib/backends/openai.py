@@ -108,6 +108,10 @@ class OpenAIBackend(HttpBackend):
         if not r.is_success:
             raise RuntimeError(f"{self.base_url} answered {r.status_code}: {r.text[:500]}")
         data = r.json()
+        # OpenRouter reports a failure after the start in a 200 answer, on its own or beside the cut text
+        err = data.get("error") or (data.get("choices") or [{}])[0].get("error")
+        if err:
+            raise RuntimeError(f"{self.base_url} answered {r.status_code} with an error: {str(err)[:500]}")
         choice = data["choices"][0]
         u = data.get("usage") or {}
         usage = Usage(

@@ -191,6 +191,14 @@ async def test_http_errors_and_redirects_name_the_status_and_the_answer(status):
             await b.warm(sr.ctx().user("q"))
 
 
+async def test_an_error_inside_a_200_answer_is_raised():
+    err = {"code": 502, "message": "provider went away"}
+    for reply in ({"error": err}, {"choices": [{"message": {"content": "The key pre"}, "finish_reason": "error", "error": err}]}):
+        b = sr.OpenAIBackend("http://x/v1", "m", transport=_transport([], reply))
+        with pytest.raises(RuntimeError, match="provider went away"):
+            await b.generate(sr.ctx().user("q"), max_tokens=5, temperature=0, stop=None)
+
+
 def test_a_backend_works_in_a_second_event_loop(monkeypatch):
     async def handle(self, request):
         # a real connection fails like this once the loop it was opened in is closed
