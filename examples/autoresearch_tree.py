@@ -21,6 +21,7 @@ import difflib
 import math
 import os
 import re
+import signal
 import time
 
 import swarmrib as sr
@@ -55,6 +56,18 @@ def extract(text: str) -> str | None:
     return max(blocks, key=len) if blocks else None
 
 
+def harness(ws: sr.Workspace, cmd: str) -> sr.RunResult:
+    """Run the benchmark so that Ctrl-C ends it. Call it on the main thread: asyncio's own
+    Ctrl-C only cancels the task, and `ws.run` stops the command on a KeyboardInterrupt."""
+    before = signal.getsignal(signal.SIGINT)
+    if before is not signal.SIG_IGN:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        return ws.run(cmd)
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
@@ -74,7 +87,7 @@ async def main() -> None:
     root_ws = sr.Workspace(args.repo)
     base_ws = root_ws.fork(f"sr{stamp}-base")
     try:
-        base = await asyncio.to_thread(base_ws.run, args.cmd)
+        base = harness(base_ws, args.cmd)
         if not base.ok or args.metric not in base.metrics:
             raise SystemExit(f"baseline harness failed or printed no METRIC {args.metric}=<number>:\n{base.output[-2000:]}")
         original = base_ws.read(args.file)
@@ -111,7 +124,7 @@ async def main() -> None:
                 res = sr.RunResult(code=1, output="no fenced code block in the reply")
             else:
                 ws.write(args.file, code)
-                res = await asyncio.to_thread(ws.run, args.cmd)
+                res = harness(ws, args.cmd)
             value = res.metrics.get(args.metric) if res.ok else None
             out.score = -sign * value if value is not None else None
             note = f"METRIC {args.metric}={value:g}" if value is not None else "FAILED:\n" + res.output[-1500:]
