@@ -120,7 +120,7 @@ class AnthropicBackend(Backend):
         body = self.payload(node, max_tokens=max_tokens, temperature=temperature, stop=stop)
         t0 = time.monotonic()
         r = await self._http.post(self.url, json=body)
-        if r.status_code >= 400:
+        if not r.is_success:
             raise RuntimeError(f"Anthropic answered {r.status_code}: {r.text[:500]}")
         data = r.json()
         u = data.get("usage") or {}

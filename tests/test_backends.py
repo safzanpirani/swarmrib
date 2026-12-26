@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 
 import swarmrib as sr
 
@@ -11,6 +12,10 @@ def _transport(seen, reply):
         return httpx.Response(200, json=reply)
 
     return httpx.MockTransport(handler)
+
+
+def _both(transport):
+    return sr.OpenAIBackend("http://x/v1", "m", transport=transport), sr.AnthropicBackend("claude-x", api_key="k", transport=transport)
 
 
 async def test_openai_reads_cached_tokens_from_usage_details():
@@ -147,3 +152,10 @@ async def test_anthropic_generation_preserves_mid_conversation_system_roles():
     body = seen[0]
     assert [m["role"] for m in body["messages"]] == ["user", "system"]
     assert body["system"][0]["text"] == "rules"
+
+
+@pytest.mark.parametrize("status", [302, 400])
+async def test_http_errors_and_redirects_name_the_status_and_the_answer(status):
+    for b in _both(httpx.MockTransport(lambda request: httpx.Response(status, text="use another address"))):
+        with pytest.raises(RuntimeError, match=f"answered {status}: use another address"):
+            await b.warm(sr.ctx().user("q"))

@@ -103,7 +103,7 @@ class OpenAIBackend(Backend):
         body = self.payload(node, max_tokens=max_tokens, temperature=temperature, stop=stop)
         t0 = time.monotonic()
         r = await self._http.post(f"{self.base_url}/chat/completions", json=body)
-        if r.status_code >= 400:
+        if not r.is_success:
             raise RuntimeError(f"{self.base_url} answered {r.status_code}: {r.text[:500]}")
         data = r.json()
         choice = data["choices"][0]
