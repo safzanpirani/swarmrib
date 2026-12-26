@@ -8,8 +8,9 @@ prompt sent and the numbers that came back.
 ## 1. Pick a server that shares diverging prefixes
 
 Forking only saves work if the server keeps the common prefix of two
-prompts that differ at the end. Check this before anything else. The probe
-below sends the same 80,000-character prefix with two different questions:
+prompts that differ at the end. Check this before anything else: do the
+install and exports of step 2, save the probe below as `probe.py` and run
+`python probe.py`. It sends the same long prefix with two different questions:
 
 ```python
 import asyncio, os, swarmrib as sr
@@ -17,15 +18,19 @@ import asyncio, os, swarmrib as sr
 async def probe():
     b = sr.from_env()
     base = open(os.path.join(os.path.dirname(asyncio.__file__), "base_events.py")).read()[:80000]
-    root = sr.ctx(backend=b)
-    for q in ("Q1: name one function.", "Q2: name another function."):
-        (out,) = await sr.gen(root.user(base + "\n\n" + q), max_tokens=4)
-        print(q, out.usage.prompt_tokens, out.usage.cached_tokens)
+    trunk = sr.ctx(backend=b).user(base + "\n\n")
+    # fork before the first request: Anthropic caches where the branches meet
+    asks = [trunk.add(q) for q in ("Q1: name one function.", "Q2: name another function.")]
+    for ask in asks:
+        (out,) = await sr.gen(ask, max_tokens=4)
+        print(ask.text, out.usage.prompt_tokens, out.usage.cached_tokens)
 
 asyncio.run(probe())
 ```
 
-Two servers on the same RTX 3090:
+Each line ends in the prompt tokens and how many of them came from the cache. If
+the second line has nearly all of them cached, forks are cheap. Two servers on
+the same RTX 3090:
 
 | Server | Q1 cached | Q2 cached | Q2 prompt time |
 |---|---|---|---|
@@ -38,23 +43,54 @@ servers; only the first one makes forks cheap.
 
 ## 2. Point swarmrib at the server
 
+The examples are in the repository, so clone it, and run every command of this
+guide in that folder. You need Python 3.10 or newer; the `python3` in Apple's
+command line tools is older.
+
 ```bash
-pip install git+https://github.com/safzanpirani/swarmrib
+git clone https://github.com/safzanpirani/swarmrib && cd swarmrib
+python3 -m venv .venv && source .venv/bin/activate
+pip install .
+```
+
+For a server with an OpenAI-compatible API, such as `llama-server`:
+
+```bash
 export SWARMRIB_URL=http://YOUR-HOST:8414/v1
 export SWARMRIB_MODEL=inkling-2-mini
-export SWARMRIB_API_KEY_FILE=~/.config/swarmrib/server.key
+export SWARMRIB_API_KEY_FILE=~/.config/swarmrib/server.key   # only if the server wants a key
 export SWARMRIB_EXTRA='{"chat_template_kwargs":{"enable_thinking":false}}'
 ```
 
 `SWARMRIB_EXTRA` is merged into every request body. Here it turns off the
 model's thinking so replies stay short. For Strata, add
 `SWARMRIB_OPEN_TURNS=emulate` because its chat route starts a new turn
-instead of continuing a prefilled one.
+instead of continuing a prefilled one. The run below sends about 35,000 tokens
+per request: give the server 40,000 tokens of context (`llama-server -c 40000`)
+or pass the script a smaller `--corpus-chars`.
+
+For Anthropic, these are enough:
+
+```bash
+export SWARMRIB_BACKEND=anthropic
+export ANTHROPIC_API_KEY=YOUR-KEY
+export SWARMRIB_MODEL=claude-haiku-5-5   # the default
+```
+
+Step 5 continues a reply that was cut in the middle. Some Claude models refuse
+that with a 400 error; the script then reports the first round only. Set
+`SWARMRIB_MODEL` to one that accepts an assistant prefill to get both.
 
 ## 3. Prefill once, fork eight ways
 
 `examples/fork_theories.py` loads 120,000 characters of CPython's asyncio
-source as the trunk and warms it:
+source as the trunk and warms it. This command runs steps 3 to 6:
+
+```bash
+python examples/fork_theories.py --width 8 --refork 6
+```
+
+The parts of the script that matter:
 
 ```python
 root = sr.ctx("You are a systems researcher. Be concrete and brief. Name the functions you rely on.", backend=backend)
