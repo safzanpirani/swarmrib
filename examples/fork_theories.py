@@ -68,7 +68,7 @@ def default_corpus(limit: int) -> str:
 
 async def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--corpus", nargs="*", help="files to use as the shared trunk")
+    ap.add_argument("--corpus", nargs="+", help="files to use as the shared trunk")
     ap.add_argument("--corpus-chars", type=int, default=120_000)
     ap.add_argument("--width", type=int, default=8)
     ap.add_argument("--refork", type=int, default=6)
@@ -76,7 +76,13 @@ async def main() -> None:
     args = ap.parse_args()
 
     if args.corpus:
-        corpus = "".join(f"\n\n### FILE {p}\n{read_text(p)}" for f in args.corpus for p in glob.glob(f))[: args.corpus_chars]
+        paths = []
+        for f in args.corpus:
+            hits = [f] if os.path.exists(f) else glob.glob(f)  # a real name may contain [brackets]
+            if not hits:
+                raise SystemExit(f"--corpus: no file matches {f}")
+            paths += hits
+        corpus = "".join(f"\n\n### FILE {p}\n{read_text(p)}" for p in paths)[: args.corpus_chars]
     else:
         corpus = default_corpus(args.corpus_chars)
 
