@@ -421,10 +421,13 @@ impl App {
         }
         let best = m.best();
         let whose = match best[..] {
-            [n] => m.nodes[n].made_by.and_then(|r| self.lane_of(r)).map(|l| cut(&self.lanes[l].label, 34)),
-            _ => Some(format!("shared by {} nodes", best.len())),
+            [n] => {
+                let lane = m.nodes[n].made_by.and_then(|r| self.lane_of(r));
+                cut(&lane.map_or_else(|| one_line(&m.nodes[n].text), |l| self.lanes[l].label.clone()), 34)
+            }
+            _ => format!("shared by {} nodes", best.len()),
         };
-        if let Some((&n, whose)) = best.first().zip(whose) {
+        if let Some(&n) = best.first() {
             out.push(vec![
                 Span::styled(format!("best ★{}", score(m.nodes[n].score.unwrap())), Style::new().fg(GOLD).bold()),
                 Span::styled(format!(" {whose}"), SOFT),

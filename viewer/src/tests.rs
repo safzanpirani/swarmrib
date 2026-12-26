@@ -248,6 +248,14 @@ fn several_nodes_can_share_the_best_score_but_collected_ones_do_not_count() {
 }
 
 #[test]
+fn a_best_score_on_a_node_no_request_wrote_is_named_by_its_text() {
+    let mut a = app(events(LOOKS));
+    a.feed(events("{\"ev\":\"score\",\"t\":3,\"id\":\"u2\",\"score\":0.5}\n"));
+    let s = frame(&mut a, 160, 45, 3.0);
+    assert!(s.contains("best ★0.5 Look at dogs"), "{s}");
+}
+
+#[test]
 fn a_replay_runs_to_the_end_and_keeps_every_lane_in_its_place() {
     let mut a = app(demo());
     let last = demo().last().unwrap().t;
