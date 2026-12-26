@@ -222,6 +222,16 @@ fn a_file_nobody_writes_to_is_not_live() {
 }
 
 #[test]
+fn a_run_between_two_requests_has_not_ended() {
+    let mut a = app(events(LOOKS));
+    let top = |a: &mut App, now: f64| frame(a, 160, 45, now).lines().next().unwrap().to_string();
+    assert!(top(&mut a, 60.0).contains("nothing running · 0:02"));
+    assert!(top(&mut a, 9999.0).contains("ended 0:02"));
+    a.feed(events("{\"ev\":\"req_start\",\"t\":60,\"rid\":3,\"kind\":\"gen\",\"node\":\"a1\"}\n"));
+    assert!(top(&mut a, 61.0).contains("live 1:01"));
+}
+
+#[test]
 fn no_size_and_no_moment_breaks_a_frame() {
     let last = demo().last().unwrap().t;
     for (w, h) in [(1, 1), (1, 40), (4, 40), (5, 3), (7, 20), (20, 8), (40, 12), (59, 20), (61, 20), (90, 24), (160, 45), (300, 90)] {

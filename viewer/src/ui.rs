@@ -380,6 +380,8 @@ impl App {
             (Some(_), _) if self.playing => Span::styled("▶ replay ", Style::new().fg(GOLD)),
             (Some(_), _) => Span::styled("⏸ replay ", Style::new().fg(GOLD)),
             (_, true) => Span::styled(format!("{} live ", self.spin(0)), Style::new().fg(color(Sort::Running))),
+            // The program may only be busy between two requests: the log does not tell.
+            _ if now - self.full.last < SILENT => Span::styled("nothing running · ", SOFT),
             _ => Span::styled("ended ", SOFT),
         };
         let clock = Line::from(vec![state, Span::raw(clock(until - self.full.start))]);
