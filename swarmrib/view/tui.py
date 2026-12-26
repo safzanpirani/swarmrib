@@ -222,7 +222,8 @@ class SwarmView(App):
         self.follow = follow
         self.hide_dead = False
         self.model = RunModel()
-        self._fh = None
+        self._at = 0
+        self._tail = b""  # the last bytes read: they show whether the file was rewritten
         self._buf = b""
         self._tnodes: dict[str, TreeNode] = {}
         self._selected: str | None = None
@@ -250,28 +251,31 @@ class SwarmView(App):
         self.tick()
         self.set_interval(self.poll, self.tick)
 
-    def on_unmount(self) -> None:
-        if self._fh is not None:
-            self._fh.close()
-
     # -- data -----------------------------------------------------------------
 
     def read_new(self) -> int:
-        if self._fh is None:
-            try:
-                self._fh = open(self.path, "rb")  # noqa: SIM115 - read again on every poll; bytes, because a write can split a character
-            except FileNotFoundError:
-                return 0
-        chunk = self._fh.read()
+        try:
+            # open by name on every poll, because the file can be replaced; bytes, because a write can split a character
+            with open(self.path, "rb") as f:
+                f.seek(self._at - len(self._tail))
+                if f.read(len(self._tail)) != self._tail:
+                    f.seek(0)
+                    self._at, self._tail, self._buf = 0, b"", b""
+                    self.model = RunModel()
+                chunk = f.read()
+        except FileNotFoundError:
+            return 0
         if not chunk:
             return 0
+        self._at += len(chunk)
+        self._tail = (self._tail + chunk[-256:])[-256:]
         self._buf += chunk
         *lines, self._buf = self._buf.split(b"\n")
         return self.model.feed_lines(lines)
 
     def tick(self) -> None:
         nodes = self.model.nodes
-        if not self.read_new():
+        if not self.read_new() and nodes is self.model.nodes:
             return
         tree = self.query_one("#tree", Tree)
         new = self.model.take_new()

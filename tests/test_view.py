@@ -203,4 +203,39 @@ async def test_tui_shows_the_run_and_jumps_to_the_best_score(tmp_path):
             f.write(b'\xa9"}\n')
         app.tick()
         assert tree.cursor_node.data == "new" and app.model.nodes["new"].text == "é"
-    assert app._fh.closed
+
+
+async def test_tui_starts_again_when_the_file_is_replaced(tmp_path):
+    pytest.importorskip("textual")
+    from textual.widgets import RichLog, Tree
+
+    from swarmrib.view.tui import SwarmView
+
+    def run(nid):
+        events = [
+            {"ev": "run", "backend": "sim"},
+            {"ev": "node", "id": nid, "role": "user", "text": "x" * 300},
+            {"ev": "req_start", "rid": 1, "kind": "gen", "node": nid},
+            {"ev": "req_end", "rid": 1, "kind": "gen", "node": nid},
+        ]
+        return "".join(json.dumps(e) + "\n" for e in events)
+
+    path, other = tmp_path / "events.jsonl", tmp_path / "other"
+    path.write_text(run("a") + '{"ev":"no')
+    app = SwarmView(str(path), poll=3600)
+    async with app.run_test(size=(180, 50)):
+        tree, log = app.query_one("#tree", Tree), app.query_one("#log", RichLog)
+        assert tree.root.data == "a"
+        other.write_text(run("b"))
+        other.replace(path)
+        app.tick()
+        assert tree.root.data == "b" and app.model.order == ["b"]
+        path.write_text('{"ev":"run"')
+        app.tick()
+        assert tree.root.data is None and not app._tnodes
+        path.write_text('{"ev":"run"}\n' + run("c"))
+        app.tick()
+        assert tree.root.data == "c" and len(log.lines) == 1
+        path.unlink()
+        app.tick()
+        assert tree.root.data == "c"
