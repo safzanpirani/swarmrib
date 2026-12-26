@@ -39,6 +39,14 @@ SYSTEM = (
     "Reply with one line starting 'Idea:' and then the complete new file in a single fenced code block."
 )
 
+
+def direction(d: int, i: int, width: int) -> str:
+    """The hint for branch i of round d. Two equal hints in one round would be one node in the tree."""
+    hint = DIRECTIONS[(d * width + i) % len(DIRECTIONS)]
+    again = i // len(DIRECTIONS)
+    return f"{hint} (variant {again + 1})" if again else hint
+
+
 FENCE = re.compile(r"```[\w+-]*\n(.*?)```", re.DOTALL)
 
 
@@ -88,9 +96,7 @@ async def main() -> None:
     history = []
 
     for d in range(args.depth):
-        asks = best["node"].fork(
-            args.width, lambda i, n, d=d: n.add(f"\nThis attempt: try {DIRECTIONS[(d * args.width + i) % len(DIRECTIONS)]}.")
-        )
+        asks = best["node"].fork(args.width, lambda i, n, d=d: n.add(f"\nThis attempt: try {direction(d, i, args.width)}."))
         outs = await sr.gen(asks, max_tokens=args.max_tokens, temperature=0.8)
 
         async def evaluate(i: int, out: sr.Node, d=d, best=best) -> dict:
