@@ -346,8 +346,10 @@ fn many_branches_fit_at_half_height() {
     let mut a = app(events(&s));
     let out = frame(&mut a, 160, 70, 9.0);
     assert_eq!(out.lines().filter(|l| l.contains('▀')).count(), 33, "{out}");
+    assert!(!out.contains("of 65"), "{out}");
     // At half height the last branch occupies the top half of the final row.
-    frame(&mut a, 160, 20, 9.0);
+    let out = frame(&mut a, 160, 20, 9.0);
+    assert!(out.contains("lanes 53–65 of 65"), "{out}");
     click(&mut a, 30, 9);
     assert_eq!(a.pick.request, Some(63));
     a.feed(events("{\"ev\":\"run\",\"t\":10}\n"));

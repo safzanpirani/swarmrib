@@ -92,7 +92,8 @@ and `--print` writes one frame as text for scripts and agents.
   words that set it apart. A lane six or more levels deep also shows its level. Green came
   from cache, orange was computed again, purple warmed the cache, red failed, blue is
   running. Pale lanes were collected. A dotted line is a branch that waited for its turn.
-  Time in which nothing ran is cut short (≈). Many branches share the space at half height.
+  Time in which nothing ran is cut short (≈). Many branches share the space at half height;
+  when they still do not fit, the lanes around the picked request are shown.
 - **Below**, the context tree, indented only where it forks, and the picked request:
   its cache split (an estimate, see below) and the start of its text.
 

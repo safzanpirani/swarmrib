@@ -9,6 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 use ratatui::Frame;
 use std::collections::HashMap;
+use std::ops::Range;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 const BG: Color = Color::Rgb(16, 16, 20);
@@ -642,7 +643,7 @@ impl App {
             }
         }
         self.draw_axis(f, strip, hover.map(|h| h.0));
-        self.draw_legend(f, Rect { x: area.x, y: strip.bottom() + 1, width: area.width, height: 1 }, now);
+        self.draw_legend(f, Rect { x: area.x, y: strip.bottom() + 1, width: area.width, height: 1 }, now, first..end);
     }
 
     fn draw_lane_words(&self, f: &mut Frame, lane: usize, area: Rect, picked: bool, quiet: bool, now: f64) {
@@ -725,7 +726,7 @@ impl App {
         }
     }
 
-    fn draw_legend(&self, f: &mut Frame, area: Rect, now: f64) {
+    fn draw_legend(&self, f: &mut Frame, area: Rect, now: f64, shown: Range<usize>) {
         let m = self.m();
         let until = self.until(now);
         let mut spent: Vec<(Sort, f64)> = [Sort::Cached, Sort::Fresh, Sort::Warm, Sort::Running].map(|s| (s, 0.0)).into();
@@ -736,6 +737,9 @@ impl App {
             }
         }
         let mut line = vec![Span::styled(if self.playing { "⏸  " } else { "▶  " }, SOFT)];
+        if shown.len() < self.lanes.len() {
+            line.push(Span::styled(format!("lanes {}–{} of {}   ", shown.start + 1, shown.end, self.lanes.len()), SOFT));
+        }
         for (s, t) in spent.into_iter().filter(|e| e.1 > 0.0) {
             line.push(Span::styled("■ ", Style::new().fg(color(s))));
             line.push(Span::raw(if s == Sort::Running && !self.runs(now) { "never ended" } else { name(s) }));
