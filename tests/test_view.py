@@ -157,6 +157,15 @@ async def test_demo_replies_answer_their_prompt(tmp_path):
             assert "Assumption:" not in reply.text
 
 
+def test_the_span_panel_counts_the_text_the_log_left_out():
+    pytest.importorskip("textual")
+    from swarmrib.view.tui import detail_text
+
+    m = RunModel()
+    m.apply({"ev": "node", "id": "a", "role": "user", "chars": 120_000, "text": "x" * 20_000, "trunc": True})
+    assert "117,000 more chars" in detail_text(m, "a").plain
+
+
 async def test_tui_shows_the_run_and_jumps_to_the_best_score(tmp_path):
     pytest.importorskip("textual")
     from textual.widgets import Static, Tree

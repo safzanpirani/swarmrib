@@ -157,7 +157,7 @@ def detail_text(m: RunModel, node_id: str) -> Text:
     t.append("\ntext", style="bold")
     t.append(" (capped)" if n.trunc else "", style="dim")
     t.append(":\n")
-    body = n.text if len(n.text) <= 3000 else n.text[:3000] + f"\n… {len(n.text) - 3000:,} more chars"
+    body = n.text if len(n.text) <= 3000 else n.text[:3000] + f"\n… {n.chars - 3000:,} more chars"
     t.append(body or "(empty)")
     return t
 
