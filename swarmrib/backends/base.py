@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import random
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 
 from ..node import Node, Usage
+
+#: answers that mean "try again soon": rate limit, gateway errors, overloaded
+TEMPORARY = (429, 502, 503, 504, 529)
+RETRIES = 3
+MAX_PAUSE = 60.0  # seconds; a server that asks for more has its error raised at once
 
 
 @dataclass
@@ -67,7 +73,24 @@ class HttpBackend(Backend):
         return self._http
 
     async def _post(self, url: str, body: dict[str, Any]) -> httpx.Response:
-        return await self._client().post(url, json=body)
+        """POST `body`; a temporary error or a refused connection is sent again up to RETRIES times."""
+        http = self._client()
+        for attempt in range(RETRIES):
+            pause = 2**attempt * random.uniform(1, 1.5)  # random, so parallel branches do not come back together
+            try:
+                r = await http.post(url, json=body)
+            except httpx.ConnectError:
+                pass
+            else:
+                if r.status_code not in TEMPORARY:
+                    return r
+                after = r.headers.get("retry-after", "")
+                if after.isdecimal():
+                    pause = max(pause, int(after))
+                if pause > MAX_PAUSE:
+                    return r
+            await asyncio.sleep(pause)
+        return await http.post(url, json=body)
 
     async def aclose(self) -> None:
         await self._client().aclose()

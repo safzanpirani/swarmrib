@@ -175,3 +175,48 @@ def test_a_backend_works_in_a_second_event_loop(monkeypatch):
         asyncio.run(sr.warm(q))
         (out,) = asyncio.run(sr.gen(q))
         assert out.text == "hi"
+
+
+def _answers(monkeypatch, *answers):
+    """A transport that gives these answers in turn, and the pauses taken between them."""
+    pauses, left = [], list(answers)
+
+    async def sleep(delay):
+        pauses.append(delay)
+
+    def handler(request):
+        answer = left.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    return httpx.MockTransport(handler), pauses
+
+
+async def test_temporary_errors_are_sent_again(monkeypatch):
+    reply = {"choices": [{"message": {"content": "hi"}}], "content": [{"type": "text", "text": "hi"}]}
+    for i in range(2):
+        transport, pauses = _answers(
+            monkeypatch,
+            httpx.Response(429, headers={"retry-after": "20"}),
+            httpx.ConnectError("refused"),
+            httpx.Response(529),
+            httpx.Response(200, json=reply),
+        )
+        c = await _both(transport)[i].generate(sr.ctx().user("q"), max_tokens=5, temperature=0, stop=None)
+        assert c.text == "hi"
+        assert pauses[0] == 20 and 2 <= pauses[1] <= 3 and 4 <= pauses[2] <= 6
+
+
+async def test_errors_that_stay_are_raised(monkeypatch):
+    q = sr.ctx().user("q")
+    transport, pauses = _answers(monkeypatch, *[httpx.Response(503, text="loading")] * 4)
+    with pytest.raises(RuntimeError, match="answered 503: loading"):
+        await _both(transport)[0].warm(q)
+    assert len(pauses) == 3
+    for status, wait in ((429, "3600"), (500, "1")):  # a long wait, and an error that is not temporary
+        transport, pauses = _answers(monkeypatch, httpx.Response(status, headers={"retry-after": wait}, text="no"))
+        with pytest.raises(RuntimeError, match=f"answered {status}: no"):
+            await _both(transport)[0].warm(q)
+        assert pauses == []

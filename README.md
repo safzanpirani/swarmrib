@@ -150,6 +150,11 @@ Python 3.10+, one dependency (`httpx`). The Textual viewer needs the `tui` extra
 `SWARMRIB_OPEN_TURNS`, `SWARMRIB_EXTRA` (JSON merged into OpenAI requests) and
 `SWARMRIB_TTL`.
 
+Both HTTP backends send a request again, up to three times, after a 429, 502,
+503, 504 or 529 and when the connection is refused. They wait as long as
+`retry-after` asks, or 1 to 6 seconds without it. If the server asks for more
+than a minute, the error is raised at once.
+
 ## How `gen()` schedules
 
 `gen()` groups requests from one tree by their shared trunk. It walks the groups depth first on serial servers.
