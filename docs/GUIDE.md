@@ -133,6 +133,19 @@ The same script against the Strata server reported 0 cached tokens for all 14
 branch requests and took 6.1 to 7.2 s per branch, almost all of it prefill
 ([example-runs/fork-theories-strata.md](example-runs/fork-theories-strata.md)).
 
+### See the run on a timeline
+
+Start the script with `SWARMRIB_EVENTS=runs/x/events.jsonl` and open the file in
+`swarmrib-view` (install line in the [README](../README.md#watch-a-run)):
+
+![Fourteen branches of the run as lanes on a time axis](timeline-fork-theories.png)
+
+Every branch is one lane, named by the words in which its prompt differs. The bars
+form a staircase and the line on top says "one at a time": the server had one slot, so
+the client sent one request after the other. The ledger's 98.7% says that the cache
+worked. The picture says where the remaining time went. With a server that has more
+slots, set `SWARMRIB_CONCURRENCY` and the staircase becomes a stack.
+
 ## 7. Give each branch a checkout: tree-search autoresearch
 
 `examples/autoresearch_tree.py` runs the same fork pattern against code. The
