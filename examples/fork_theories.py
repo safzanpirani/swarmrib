@@ -127,7 +127,11 @@ async def main() -> None:
         args.refork,
         lambda i, n: n.assistant(f"Assumption: {ALTERNATIVES[i % len(ALTERNATIVES)]}.\n", partial=True),
     )
-    second = await sr.gen(alts, max_tokens=args.max_tokens, temperature=0.7)
+    second, failed = [], ""
+    try:
+        second = await sr.gen(alts, max_tokens=args.max_tokens, temperature=0.7)
+    except Exception as exc:  # noqa: BLE001 - round 1 is worth a report
+        failed = f"round 2 failed: {exc!r}"
 
     # 4. drop the first-round branches nobody continued
     dropped = root.tree.gc([a for a in first if a is not pick])
@@ -144,10 +148,14 @@ async def main() -> None:
         for i, a in enumerate(first):
             f.write(f"\n### branch {i}: {LENSES[i % len(LENSES)]}\n\n{a.text}\n")
         f.write(f"\n## Rewound branch {first.index(pick)} at char {cut}\n\n{rewound.text}\n\n## Round 2\n")
+        if failed:
+            f.write(f"\n{failed}\n")
         for i, a in enumerate(second):
             f.write(f"\n### alternative {i}: {ALTERNATIVES[i % len(ALTERNATIVES)]}\n\n{a.messages()[-1]['content'][len(rewound.text) :]}\n")
     print(f"report: {out}/report.md")
     await backend.aclose()
+    if failed:
+        raise SystemExit(failed)
 
 
 if __name__ == "__main__":
