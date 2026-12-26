@@ -234,8 +234,9 @@ fn a_run_between_two_requests_has_not_ended() {
 #[test]
 fn a_narrow_window_keeps_the_time_and_drops_the_state() {
     let mut a = app(events(LOOKS));
-    let top = |a: &mut App, w: u16| frame(a, w, 24, 60.0).lines().next().unwrap().trim().to_string();
-    assert!(top(&mut a, 36).ends_with("  nothing running · 0:02"));
+    let top = |a: &mut App, w: u16| frame(a, w, 24, 60.0).lines().next().unwrap().trim_matches(['"', ' ']).to_string();
+    let wide = top(&mut a, 36);
+    assert!(wide.ends_with("  nothing running · 0:02"), "{wide:?}");
     for w in [35, 30, 24, 20] {
         let line = top(&mut a, w);
         assert!(line.starts_with("swarmrib ") && line.ends_with(" 0:02") && !line.contains("running"), "{w}: {line}");
