@@ -354,7 +354,7 @@ impl App {
         if below.height > 3 {
             let [tree, _, detail] =
                 Layout::horizontal([Constraint::Percentage(52), Constraint::Length(2), Constraint::Min(0)]).areas(below);
-            self.draw_tree(f, tree);
+            self.draw_tree(f, tree, self.moving(now));
             self.draw_detail(f, detail, now);
         } else {
             self.tree = Rect::ZERO;
@@ -738,7 +738,7 @@ impl App {
         f.render_widget(Paragraph::new(Line::from(line)), area);
     }
 
-    fn draw_tree(&mut self, f: &mut Frame, area: Rect) {
+    fn draw_tree(&mut self, f: &mut Frame, area: Rect, moving: bool) {
         self.tree = area;
         self.tree_rows.clear();
         let m = self.part.as_ref().unwrap_or(&self.full);
@@ -757,7 +757,7 @@ impl App {
             let (letter, tone) = role(n);
             let indent = "  ".repeat(row.depth.min(12));
             let mut end = vec![];
-            if m.requests.iter().any(|r| r.to.is_none() && r.node == Some(row.node)) {
+            if moving && m.requests.iter().any(|r| r.to.is_none() && r.node == Some(row.node)) {
                 end.push(Span::styled(self.spin(0), Style::new().fg(color(Sort::Running))));
             }
             if let Some(s) = n.score {
