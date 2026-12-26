@@ -370,6 +370,11 @@ class SwarmView(App):
             self.follow = False
             self.refresh_side()
 
+    def on_tree_node_selected(self) -> None:
+        # a click or Enter on the span that follow has just picked highlights nothing new
+        self.follow = False
+        self.refresh_side()
+
     def action_toggle_follow(self) -> None:
         self.follow = not self.follow
         if self.follow:

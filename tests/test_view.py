@@ -299,3 +299,8 @@ async def test_tui_stops_following_when_a_span_is_picked_by_hand(tmp_path):
         app.tick()
         await pilot.pause()
         assert tree.cursor_node.data == "b" and "text of b" in str(detail.render())
+        await pilot.press("f", "enter")  # the span that follow stands on
+        add("e", "d")
+        app.tick()
+        await pilot.pause()
+        assert tree.cursor_node.data == "d" and "[follow]" not in str(head.render())
