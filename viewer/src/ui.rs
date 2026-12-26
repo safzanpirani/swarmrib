@@ -343,8 +343,10 @@ impl App {
             f.render_widget(Paragraph::new(wait).style(SOFT).alignment(Alignment::Center), middle(area));
             return;
         }
-        // The timeline takes the rows it needs, up to more than half of the window.
-        let room = (area.height as usize * 3 / 5).max(8) - 5;
+        // The timeline takes the rows it needs, up to more than half of the window. Before the names
+        // of the branches go, the tree below gives up room until six rows are left of it.
+        let height = area.height as usize;
+        let room = ((height * 3 / 5).max(8) - 5).max(height.saturating_sub(13));
         let rows = if self.lanes.len() <= room { self.lanes.len() } else { self.lanes.len().div_ceil(2).min(room) };
         let [head, strip, below, foot] =
             Layout::vertical([Constraint::Length(3), Constraint::Length(rows as u16 + 3), Constraint::Min(0), Constraint::Length(1)])

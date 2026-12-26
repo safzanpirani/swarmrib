@@ -78,7 +78,10 @@ fn run() -> Result<(), String> {
         }
         let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
         t.draw(|f| app.draw(f, now())).unwrap();
-        return write_ansi(t.backend().buffer()).map_err(|e| e.to_string());
+        return match write_ansi(t.backend().buffer()) {
+            Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(e.to_string()),
+            _ => Ok(()), // `| head` closes the pipe early
+        };
     }
     if demo {
         app.replay();

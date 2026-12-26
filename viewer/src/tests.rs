@@ -360,3 +360,13 @@ fn tail_follows_replacements_and_discards_the_previous_partial_line() {
     fs::remove_file(path).unwrap();
     assert_eq!(a.pick.request, Some(0));
 }
+
+#[test]
+fn branches_keep_their_names_in_a_window_of_usual_size() {
+    let last = demo().last().unwrap().t;
+    for h in [32, 34, 40, 50] {
+        let s = frame(&mut app(demo()), 120, h, last);
+        assert!(s.contains("the memory layout") && s.contains("the output encoder"), "{h} rows: {s}");
+        assert!(s.contains("against the old program") && s.contains("wrote"), "{h} rows: {s}");
+    }
+}
