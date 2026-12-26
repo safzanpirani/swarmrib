@@ -169,7 +169,9 @@ than a minute, the error is raised at once.
   on Anthropic can write 8 cache entries). `gen()` warms each shared trunk
   above the backend's `min_warm_chars` threshold before its branches run.
   It uses the nearest valid request if the trunk ends in a finished assistant
-  turn. Pass `warm_trunks=False` after an explicit warm to skip this step.
+  turn. A system prompt alone is not a valid request: branches that share only
+  that each pay for it, so put a long shared text in a user turn. Pass
+  `warm_trunks=False` after an explicit warm to skip this step.
 
 `sr.keepalive(nodes, every=270)` re-touches trunks so a 5-minute TTL cache does
 not expire them between rounds. A touch that fails gives a warning and is tried

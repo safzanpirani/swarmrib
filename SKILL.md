@@ -47,7 +47,8 @@ moment. For a person: `swarmrib tui`. Totals only: `swarmrib summary`.
 - Strata's chat route reuses only exact continuations of the live conversation: diverging forks recompute
   the whole prompt. Use `open_turns="emulate"` there; it also restarts prefilled turns.
 - Anthropic caches at breakpoints only; swarmrib puts them on the request and the deepest branch points (max 4).
-  Parallel `gen` warms shared trunks above `min_warm_chars` before fanout.
+  Parallel `gen` warms shared trunks above `min_warm_chars` before fanout, but not a system prompt alone:
+  put long shared text in a user turn.
 - vLLM and SGLang: `open_turns="flag"`. To report hits, vLLM needs `--enable-prompt-tokens-details` and
   SGLang `--enable-cache-report`.
 
