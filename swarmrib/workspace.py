@@ -153,7 +153,7 @@ class Workspace:
                 output = (exc.stdout or b"") + (exc.stderr or b"")
                 return RunResult(code=-1, output=output.decode(errors="replace"), timed_out=True)
             output = stdout + stderr
-            metrics, asi = parse_metrics(output)
+            metrics, asi = parse_metrics(f"{stdout}\n{stderr}")
             return RunResult(code=p.returncode, output=output, metrics=metrics, asi=asi)
 
     def drop(self) -> None:

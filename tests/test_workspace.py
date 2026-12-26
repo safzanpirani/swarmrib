@@ -45,6 +45,13 @@ def test_drop_only_removes_the_copy_created_by_fork(tmp_path):
     assert repo.is_dir() and not os.path.exists(original)
 
 
+def test_a_failed_run_keeps_stderr_and_a_metric_without_a_newline(tmp_path):
+    r = sr.Workspace(str(tmp_path)).run("printf 'METRIC ms=12'; echo 5 warnings >&2; exit 7")
+    assert r.code == 7 and not r.ok
+    assert "5 warnings" in r.output
+    assert r.metrics == {"ms": 12.0}
+
+
 def test_timeout_is_reported(tmp_path):
     r = sr.Workspace(str(tmp_path)).run("echo started; echo error >&2; sleep 2", timeout=0.2)
     assert r.timed_out and not r.ok
