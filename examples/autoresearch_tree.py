@@ -62,15 +62,19 @@ async def main() -> None:
 
     sign = -1.0 if args.higher_is_better else 1.0  # internal: lower is better
     stamp = time.strftime("%m%d%H%M%S")
+    backend = sr.from_env()
     root_ws = sr.Workspace(args.repo)
     base_ws = root_ws.fork(f"sr{stamp}-base")
-    base = await asyncio.to_thread(base_ws.run, args.cmd)
-    if not base.ok or args.metric not in base.metrics:
-        raise SystemExit(f"baseline harness failed:\n{base.output[-2000:]}")
-    original = base_ws.read(args.file)
+    try:
+        base = await asyncio.to_thread(base_ws.run, args.cmd)
+        if not base.ok or args.metric not in base.metrics:
+            raise SystemExit(f"baseline harness failed or printed no METRIC {args.metric}=<number>:\n{base.output[-2000:]}")
+        original = base_ws.read(args.file)
+    except BaseException:
+        base_ws.drop()
+        raise
     print(f"baseline {args.metric}={base.metrics[args.metric]:g}")
 
-    backend = sr.from_env()
     out_dir = os.path.join("runs", f"autoresearch-{stamp}")
     events = os.environ.get("SWARMRIB_EVENTS") or os.path.join(out_dir, "events.jsonl")
     root = sr.ctx(SYSTEM, backend=backend, events=events)  # watch: swarmrib tui
