@@ -39,3 +39,10 @@ def test_events_variable_is_the_default(tmp_path, monkeypatch):
     assert cli._resolve(str(other)) == str(other)
     monkeypatch.setenv("SWARMRIB_EVENTS", "")
     assert os.path.samefile(cli._resolve(None), other)
+
+
+def test_a_folder_that_does_not_exist_yet_is_not_a_file_to_wait_for(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match="no events file"):
+        cli._resolve(f"runs{os.sep}")
+    assert cli._resolve("events.jsonl") == "events.jsonl"

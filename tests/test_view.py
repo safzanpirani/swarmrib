@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 
 import pytest
 
@@ -239,3 +240,15 @@ async def test_tui_starts_again_when_the_file_is_replaced(tmp_path):
         path.unlink()
         app.tick()
         assert tree.root.data == "c"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="opening a folder is a PermissionError on Windows")
+async def test_tui_stops_when_its_path_becomes_a_folder(tmp_path):
+    pytest.importorskip("textual")
+    from swarmrib.view.tui import SwarmView
+
+    app = SwarmView(str(tmp_path / "runs"), poll=3600)
+    async with app.run_test():
+        (tmp_path / "runs").mkdir()
+        app.tick()
+    assert app.return_code == 1

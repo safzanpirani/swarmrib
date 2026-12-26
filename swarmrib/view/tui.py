@@ -265,6 +265,9 @@ class SwarmView(App):
                 chunk = f.read()
         except FileNotFoundError:
             return 0
+        except IsADirectoryError:  # it did not exist when the viewer started
+            self.exit(return_code=1, message=f"{self.path} is a folder: start the viewer again to open its newest run")
+            return 0
         if not chunk:
             return 0
         self._at += len(chunk)

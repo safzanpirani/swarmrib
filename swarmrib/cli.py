@@ -27,7 +27,7 @@ def _resolve(path: str | None) -> str:
     path = os.path.expanduser(path or os.environ.get("SWARMRIB_EVENTS") or "")
     if not path:
         path = newest_events()
-    elif os.path.isdir(path):
+    elif path.endswith(os.sep) or os.path.isdir(path):
         path = newest_events(path)
     if not path:
         sys.exit("no events file: pass one, or run with events= / SWARMRIB_EVENTS set")
@@ -94,7 +94,9 @@ def main(argv: list[str] | None = None) -> None:
         path = _resolve(args.events)
         if timeline := shutil.which("swarmrib-view"):
             sys.exit(subprocess.run([timeline, path], check=False).returncode)
-        _viewer(path).run()
+        app = _viewer(path)
+        app.run()
+        sys.exit(app.return_code)
     elif args.cmd == "summary":
         cmd_summary(_resolve(args.events))
     elif args.cmd == "demo":
