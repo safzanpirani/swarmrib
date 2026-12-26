@@ -71,6 +71,13 @@ async def test_bad_completion_ends_request(tmp_path):
     assert m.total().errors == 1 and not m.in_flight()
 
 
+def test_load_skips_a_last_line_cut_inside_a_character(tmp_path):
+    path = tmp_path / "events.jsonl"
+    path.write_bytes('{"ev":"node","id":"a","role":"user","text":"é"}\n{"ev":"node","id":"b","role":"user","text":"é'.encode()[:-1])
+    m = load(str(path))
+    assert m.order == ["a"] and m.nodes["a"].text == "é"
+
+
 def test_late_nodes_and_replayed_requests():
     m = RunModel()
     start = {"ev": "req_start", "rid": 1, "kind": "gen", "node": "q"}

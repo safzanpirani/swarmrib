@@ -290,6 +290,6 @@ class RunModel:
 
 def load(path: str) -> RunModel:
     m = RunModel()
-    with open(path, encoding="utf-8") as f:
+    with open(path, "rb") as f:  # bytes, because the log can end inside a character
         m.feed_lines(f.readlines())
     return m
