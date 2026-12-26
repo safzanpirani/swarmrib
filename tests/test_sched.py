@@ -222,3 +222,18 @@ async def test_a_reply_after_gc_does_not_revive_its_trunk():
     trunk.tree.backend = sr.SimBackend()
     (again,) = await sr.gen(ask)  # asking for a collected node on purpose still revives it
     assert trunk.alive and ask.alive and again.alive
+
+
+async def test_questions_that_share_only_a_system_prompt_are_not_warmed():
+    root = sr.ctx("rules", backend=sr.SimBackend())
+    await sr.gen([root.user("a"), root.user("b")])
+    assert root.tree.ledger.totals(["warm"])["requests"] == 0
+
+
+async def test_warm_threshold_counts_the_whole_path():
+    for limit, warms in ((101, 1), (102, 0)):
+        root = sr.ctx("s" * 50, backend=sr.SimBackend(min_warm_chars=limit))
+        trunk = root.user("u" * 50).add("!")
+        assert trunk.chars() == 101
+        await sr.gen([trunk.add("a"), trunk.add("b")])
+        assert root.tree.ledger.totals(["warm"])["requests"] == warms
