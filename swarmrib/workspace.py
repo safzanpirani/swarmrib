@@ -116,6 +116,8 @@ class Workspace:
         raise ValueError(f"unknown workspace kind {use!r}")
 
     def _inside(self, rel: str) -> str:
+        if os.path.normpath(rel).startswith(os.path.join(self.path, "")):  # spelled out with ws.path
+            rel = os.path.relpath(rel, self.path)
         # join() would follow an absolute path or another drive out of the branch, into the original repository
         if os.path.splitdrive(rel)[0] or os.path.normpath(rel).split(os.sep)[0] in ("", ".."):
             raise ValueError(f"use a path inside the workspace and relative to it, not {rel!r}")
@@ -153,7 +155,7 @@ class Workspace:
                     # Ctrl-C does not reach the command in its own session.
                     try:
                         os.killpg(p.pid, signal.SIGKILL)
-                    except ProcessLookupError:
+                    except (ProcessLookupError, PermissionError):  # macOS says EPERM when only the dead shell is left
                         pass
                 else:
                     p.kill()

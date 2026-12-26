@@ -2,6 +2,7 @@ import ntpath
 import os
 import shutil
 import subprocess
+import sys
 import uuid
 
 import pytest
@@ -146,6 +147,18 @@ def test_timeout_and_ctrl_c_stop_shell_children(tmp_path, monkeypatch, ctrl_c):
     # Allow a child that received SIGKILL to finish exiting after its shell.
     acquire = "import fcntl; f=open('lock'); fcntl.flock(f, fcntl.LOCK_EX)"
     subprocess.run([sys.executable, "-c", acquire], cwd=tmp_path, check=True, timeout=1)
+
+
+def test_run_times_out_when_only_a_detached_child_holds_the_output(tmp_path):
+    child = "import os, time; os.setsid(); time.sleep(4)"
+    result = sr.Workspace(str(tmp_path)).run(f"{sys.executable} -c '{child}' & sleep 0.3; echo ready", timeout=1.5)
+    assert result.timed_out and "ready" in result.output
+
+
+def test_a_path_spelled_out_with_the_workspace_folder_is_inside(tmp_path):
+    ws = sr.Workspace(str(tmp_path))
+    ws.write(os.path.join(ws.path, "a.txt"), "x")
+    assert ws.read("a.txt") == "x"
 
 
 @pytest.mark.skipif(shutil.which("ovnfs") is None, reason="ovnfs not installed")
