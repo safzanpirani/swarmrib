@@ -278,3 +278,19 @@ async def test_anthropic_refuses_an_empty_user_turn_but_forks_from_it():
     warmed, *asks = [[m["content"][-1]["text"] for m in body["messages"]] for body in seen]
     assert warmed == ["q"] and asks == [["q", "a", "x"], ["q", "a", "y"]]
     await sr.gen(q.add(""))  # the turn has text, the last span does not
+
+
+def test_anthropic_refuses_an_empty_user_turn_that_was_answered():
+    b = sr.AnthropicBackend("claude-x", api_key="k")
+
+    def roles(node):
+        return [m["role"] for m in b.payload(node, max_tokens=5, temperature=0, stop=None)["messages"]]
+
+    first = sr.ctx("s").user("q").assistant("first")
+    empty = first.user("")
+    for node in (empty.assistant("second", partial=True), empty.assistant("second").user("next"), empty.assistant("", partial=True)):
+        with pytest.raises(ValueError, match="empty user turn"):
+            roles(node)
+    # an empty span is fine in a turn that has text
+    assert roles(empty.add("more").add("").assistant("second").user("next")) == ["user", "assistant", "user", "assistant", "user"]
+    assert roles(first.add("").user("next")) == ["user", "assistant", "user"]
