@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import random
+import re
 from contextlib import closing
 
 from .. import SimBackend, ctx, gen, warm
@@ -16,10 +17,15 @@ PREMISES = ["callbacks run on any thread", "the loop pauses for seconds", "most 
 
 def _reply(node, seed: int) -> str:
     rnd = random.Random(seed)
-    topic = rnd.choice(LENSES)
+    lens = re.search(r"Through the lens of (.+?),", node.text)
+    if lens:
+        start = f"The code is asyncio's event loop core, read for {lens[1]}.\nAssumption: {rnd.choice(PREMISES)}.\n"
+    elif node.open_turn:  # the turn already ends in its assumption
+        start = ""
+    else:
+        start = f"The theory holds in {rnd.randint(5, 9)} of 10 runs.\n"
     return (
-        f"The code is asyncio's event loop core, read for {topic}.\n"
-        f"Assumption: {rnd.choice(PREMISES)}.\n"
+        f"{start}"
         f"- Consequence: the ready queue grows by {rnd.randint(2, 40)}% under load.\n"
         f"- Consequence: cleanup is deferred to `_run_once` in {rnd.randint(1, 9)} of 10 cases.\n"
     )

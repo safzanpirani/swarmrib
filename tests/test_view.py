@@ -142,6 +142,20 @@ async def test_demo_run_reuses_the_trunk(tmp_path):
     assert any(not n.alive for n in m.nodes.values())
 
 
+async def test_demo_replies_answer_their_prompt(tmp_path):
+    path = tmp_path / "events.jsonl"
+    await run_demo(str(path), latency=0)
+    m = load(str(path))
+    replies = [(m.nodes[r.node], m.nodes[r.child]) for r in m.requests.values() if r.kind == "gen"]
+    assert len(replies) == 15
+    for ask, reply in replies:
+        if ask.text.startswith("Through the lens of "):
+            lens = ask.text.removeprefix("Through the lens of ").partition(",")[0]
+            assert f"read for {lens}." in reply.text and reply.text.count("Assumption:") == 1
+        else:
+            assert "Assumption:" not in reply.text
+
+
 async def test_tui_shows_the_run_and_jumps_to_the_best_score(tmp_path):
     pytest.importorskip("textual")
     from textual.widgets import Static, Tree
