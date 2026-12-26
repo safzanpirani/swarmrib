@@ -1,4 +1,5 @@
 import json
+from fractions import Fraction
 
 import pytest
 
@@ -73,6 +74,15 @@ def test_a_score_without_a_finite_value_is_written_as_null(tmp_path):
     q.tree.events.close()
     events = [json.loads(line, parse_constant=lambda name: pytest.fail(f"{name} is not JSON")) for line in path.read_text().splitlines()]
     assert [e["score"] for e in events if e["ev"] == "score"] == [0.9, None, None]
+
+
+def test_a_score_of_another_number_type_reaches_the_log(tmp_path):
+    path = tmp_path / "events.jsonl"
+    q = sr.ctx(events=str(path)).user("q")
+    q.score = Fraction(3, 4)  # json refuses it like a NumPy int64
+    q.tree.events.close()
+    assert q.score == Fraction(3, 4)
+    assert json.loads(path.read_text().splitlines()[-1])["score"] == 0.75
 
 
 def test_content_cannot_change_after_interning():
