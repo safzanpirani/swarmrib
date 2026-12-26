@@ -94,7 +94,7 @@ and `--print` writes one frame as text for scripts and agents.
   line is a branch that waited for its turn. Time in which nothing ran is cut short (≈).
   Many branches share the space at half height.
 - **Below**, the context tree, indented only where it forks, and the picked request:
-  its cache split (an estimate, see below) and its text.
+  its cache split (an estimate, see below) and the start of its text.
 
 `space` replays the run, `←` `→` walk through the requests, `↑` `↓` through the tree, `b` picks
 the best score, `x` the next failure, `d` hides collected branches, `f` follows the

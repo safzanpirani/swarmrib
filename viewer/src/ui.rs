@@ -831,6 +831,11 @@ impl App {
             out.push(who);
             let text = &n.text[..n.text.floor_char_boundary(6000)];
             out.extend(text.lines().map(|l| Line::raw(l.replace('\t', "    "))));
+            // The log cuts long texts too, and `chars` counts the whole.
+            let more = n.chars.max(n.text.chars().count()) - text.chars().count();
+            if more > 0 {
+                out.push(Line::styled(format!("… {} more characters", count(more as u64)), SOFT));
+            }
         }
         f.render_widget(Paragraph::new(out).wrap(Wrap { trim: false }).scroll((self.scroll, 0)), area);
     }

@@ -430,6 +430,8 @@ fn long_unicode_spans_and_extreme_counts_still_show_the_reply() {
 "#
     )));
     assert!(frame(&mut a, 160, 45, 0.0).lines().filter(|s| s.contains("界界")).count() > 3);
+    // The pane shows the first 6,000 bytes and says how much is missing.
+    assert!(frame(&mut a, 160, 120, 0.0).contains("… 500 more characters"));
 }
 
 #[test]
