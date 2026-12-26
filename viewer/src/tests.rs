@@ -265,6 +265,27 @@ fn a_replay_runs_to_the_end_and_keeps_every_lane_in_its_place() {
 }
 
 #[test]
+fn a_replay_keeps_its_moment_when_the_run_grows() {
+    let mut a = app(events(
+        r#"{"ev":"run","t":0}
+{"ev":"req_start","t":0,"rid":1,"kind":"gen"}
+{"ev":"req_end","t":100,"rid":1,"kind":"gen"}
+"#,
+    ));
+    a.replay();
+    a.tick(2.0);
+    assert!(frame(&mut a, 160, 45, 100.0).contains("▶ replay 0:14"));
+    a.feed(events(
+        r#"{"ev":"req_start","t":100,"rid":2,"kind":"gen"}
+{"ev":"req_end","t":160,"rid":2,"kind":"gen"}
+"#,
+    ));
+    frame(&mut a, 160, 45, 160.0);
+    a.tick(0.0);
+    assert!(frame(&mut a, 160, 45, 160.0).contains("▶ replay 0:14"));
+}
+
+#[test]
 fn many_branches_fit_at_half_height() {
     let mut s = String::from("{\"ev\":\"run\",\"t\":0}\n{\"ev\":\"node\",\"t\":0,\"id\":\"u\",\"text\":\"q\"}\n");
     for i in 0..64 {

@@ -72,7 +72,6 @@ pub struct App {
     part: Option<Model>,
     at: Option<f64>,
     playing: bool,
-    progress: f64,
     pub pick: Pick,
     follow: bool,
     hide: bool,
@@ -100,7 +99,6 @@ impl App {
             part: None,
             at: None,
             playing: false,
-            progress: 0.0,
             pick: Pick::default(),
             follow: true,
             hide: false,
@@ -172,7 +170,6 @@ impl App {
 
     pub fn replay(&mut self) {
         self.playing = true;
-        self.progress = 0.0;
         self.axis = Axis::new(&self.full, self.full.last);
         self.follow = true;
         self.at = Some(self.full.start);
@@ -203,12 +200,13 @@ impl App {
         let (true, Some(at)) = (self.playing, self.at) else {
             return;
         };
-        self.progress += dt / REPLAY;
-        if self.progress >= 1.0 || self.full.start == self.full.last {
+        // The axis grows with the run: go on from the moment, not from a share of the axis.
+        let progress = self.axis.place(at) + dt / REPLAY;
+        if progress >= 1.0 || self.full.start == self.full.last {
             self.stop_replay();
             self.follow_newest();
         } else {
-            self.at = Some(self.axis.moment(self.progress).max(at));
+            self.at = Some(self.axis.moment(progress).max(at));
             self.refold();
         }
     }
