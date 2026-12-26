@@ -171,16 +171,21 @@ branch requests and took 6.1 to 7.2 s per branch, almost all of it prefill
 
 ### See the run on a timeline
 
-Start the script with `SWARMRIB_EVENTS=runs/x/events.jsonl` and open the file in
-`swarmrib-view` (install line in the [README](../README.md#watch-a-run)):
+The script logs to `runs/fork-theories-<stamp>/events.jsonl`, or to the file in
+`SWARMRIB_EVENTS` if that is set. `swarmrib-view runs/` opens the newest log. It
+needs Rust; the install line and a viewer in Python are in the
+[README](../README.md#watch-a-run).
 
-![Fourteen branches of the run as lanes on a time axis](timeline-fork-theories.png)
+![Fourteen branches as lanes on a time axis](timeline-fork-theories.png)
+
+*A later run of the same script, so its times and replies differ from the ones above.*
 
 Every branch is one lane, named by the words in which its prompt differs. The bars
 form a staircase and the line on top says "one at a time": the server had one slot, so
 the client sent one request after the other. The ledger's 98.7% says that the cache
-worked. The picture says where the remaining time went. With a server that has more
-slots, set `SWARMRIB_CONCURRENCY` and the staircase becomes a stack.
+worked. The picture says where the remaining time went. With a server whose parallel
+requests share one cache (vLLM, SGLang), set `SWARMRIB_CONCURRENCY` and the staircase
+becomes a stack. In llama.cpp each slot has its own cache and would read the trunk again.
 
 ## 7. Give each branch a checkout: tree-search autoresearch
 
