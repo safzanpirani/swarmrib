@@ -104,7 +104,7 @@ class Workspace:
             dest = os.path.join(directory, name)
             try:
                 source = os.path.realpath(self.path)
-                if os.path.commonpath([source, directory]) == source:
+                if directory.startswith(os.path.join(source, "")):
                     raise ValueError("cannot copy a workspace into itself")
                 shutil.copytree(self.path, dest, symlinks=True, ignore=shutil.ignore_patterns(".git"))
             except BaseException:

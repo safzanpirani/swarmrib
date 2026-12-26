@@ -47,6 +47,25 @@ def test_read_and_write_stay_inside_the_branch(tmp_path):
     branch.drop()
 
 
+def test_fork_copies_when_ovnfs_is_not_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    branch = sr.Workspace(str(tmp_path)).fork("a")
+    assert branch.kind == "copy"
+    branch.drop()
+
+
+def test_copy_fork_refuses_a_temp_directory_inside_the_workspace(tmp_path, monkeypatch):
+    repo, beside = tmp_path / "repo", tmp_path / "repo-tmp"
+    (repo / "tmp").mkdir(parents=True)
+    beside.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(repo / "tmp"))
+    with pytest.raises(ValueError, match="into itself"):
+        sr.Workspace(str(repo)).fork("a", use="copy")
+    assert not list((repo / "tmp").iterdir())
+    monkeypatch.setattr("tempfile.tempdir", str(beside))
+    sr.Workspace(str(repo)).fork("a", use="copy").drop()
+
+
 def test_drop_only_removes_the_copy_created_by_fork(tmp_path):
     repo = tmp_path / "parent" / "repo"
     repo.mkdir(parents=True)
