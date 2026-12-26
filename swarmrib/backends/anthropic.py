@@ -9,6 +9,9 @@ it is left out. A request carries at most four breakpoints:
 - the deepest branch points on its path (nodes with two or more live children),
   so every sibling reads the shared trunk instead of writing its own copy.
 
+A breakpoint finds an earlier entry at most 20 blocks back, itself included. On a
+longer way without one, breakpoints that are left over bridge the distance.
+
 Cache entries live for `ttl` ("5m" or "1h") and every hit restarts the timer,
 so `keepalive()` keeps a trunk warm with one-token requests and `Tree.gc()`
 lets dead subtrees expire.
@@ -32,6 +35,7 @@ from .base import Completion, HttpBackend
 
 API = "https://api.anthropic.com/v1/messages"
 MAX_BREAKPOINTS = 4
+LOOKBACK = 20  # blocks a breakpoint searches for an earlier entry, itself included
 
 
 def _blank(role: str, text: str) -> bool:
@@ -96,7 +100,8 @@ class AnthropicBackend(HttpBackend):
     def breakpoints(self, node: Node) -> set[str]:
         """Node ids that get `cache_control`: the request node plus the deepest branch points.
 
-        An open turn that ends in whitespace adds the span before it."""
+        An open turn that ends in whitespace adds the span before it. Breakpoints left over
+        go every LOOKBACK blocks where there is none."""
         return self._marks([n for n, _ in self._blocks(node)])
 
     @staticmethod
@@ -108,6 +113,12 @@ class AnthropicBackend(HttpBackend):
                 break
             if _forks(n) or (stripped and n is path[-2]):
                 marks.append(n.id)
+        gap = 0
+        for n in reversed(path):
+            gap = 0 if n.id in marks else gap + 1
+            if gap == LOOKBACK and len(marks) < MAX_BREAKPOINTS:
+                marks.append(n.id)
+                gap = 0
         return set(marks)
 
     def payload(self, node: Node, *, max_tokens: int, temperature: float, stop: list[str] | None) -> dict[str, Any]:

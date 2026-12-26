@@ -78,6 +78,23 @@ def test_anthropic_marks_the_request_and_the_three_deepest_branch_points():
     assert b.breakpoints(n) == {x.id for x in (n, *forks[-3:])}
 
 
+def test_anthropic_finds_a_warm_trunk_up_to_79_spans_back():
+    b = sr.AnthropicBackend("claude-x", api_key="k")
+
+    def found(node, entry):  # a breakpoint searches 20 blocks, itself included
+        path, marks = node.path(), b.breakpoints(node)
+        assert len(marks) <= 4
+        return any(entry in path[max(0, i - 19) : i + 1] for i, n in enumerate(path) if n.id in marks)
+
+    trunk = node = sr.ctx("s").user("corpus")
+    for i in range(79):
+        node = node.add(f" doc {i}")
+        assert found(node, trunk), i
+    # forks come first: this one is too far away to be reached in steps
+    trunk.add("other")
+    assert trunk.id in b.breakpoints(node.add("a").add("b"))
+
+
 async def test_anthropic_prefill_is_stripped_and_usage_is_normalised():
     seen = []
     reply = {
