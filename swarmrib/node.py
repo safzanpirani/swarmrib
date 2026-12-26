@@ -13,6 +13,7 @@ server's prefix cache keeps hitting.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
@@ -51,7 +52,8 @@ class Node:
         if name in self._immutable and hasattr(self, name):
             raise AttributeError(f"{name} is immutable")
         if name == "score" and hasattr(self, "alive") and self.tree.events is not None and getattr(self, "score", None) != value:
-            self.tree.events.emit("score", id=self.id, score=value)
+            # JSON has no infinity or NaN: viewers get "no score"
+            self.tree.events.emit("score", id=self.id, score=value if value is None or math.isfinite(value) else None)
         object.__setattr__(self, name, value)
 
     def __delattr__(self, name: str) -> None:

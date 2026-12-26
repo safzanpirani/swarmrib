@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 import swarmrib as sr
@@ -61,6 +63,16 @@ def test_best_by_score():
         k.score = s
     assert root.tree.best(1) == [kids[1]]
     assert root.tree.best(1, lower_is_better=True) == [kids[0]]
+
+
+def test_a_score_without_a_finite_value_is_written_as_null(tmp_path):
+    path = tmp_path / "events.jsonl"
+    q = sr.ctx(events=str(path)).user("q")
+    for score in (0.9, float("-inf"), float("nan")):
+        q.score = score
+    q.tree.events.close()
+    events = [json.loads(line, parse_constant=lambda name: pytest.fail(f"{name} is not JSON")) for line in path.read_text().splitlines()]
+    assert [e["score"] for e in events if e["ev"] == "score"] == [0.9, None, None]
 
 
 def test_content_cannot_change_after_interning():
