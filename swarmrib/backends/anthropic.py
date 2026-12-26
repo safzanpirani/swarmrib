@@ -124,6 +124,9 @@ class AnthropicBackend(HttpBackend):
     def payload(self, node: Node, *, max_tokens: int, temperature: float, stop: list[str] | None) -> dict[str, Any]:
         # blank text is not sent, and a turn without any other would let the assistant's turns around it run together
         turns = [m for m in node.messages() if m["role"] == "user" or not _blank(m["role"], m["content"])]
+        # a system turn in front of all other text goes to `system` and cannot fill the turn before it
+        first = next((i for i, m in enumerate(turns) if m["role"] != "system" and not _blank(m["role"], m["content"])), len(turns))
+        turns = [m for i, m in enumerate(turns) if i > first or m["role"] != "system"]
         for turn, after in zip(turns, [*turns[1:], None]):
             if _blank(turn["role"], turn["content"]) and (after is None or after["role"] == "assistant"):
                 raise ValueError(f"{node!r} has an empty user turn: Anthropic does not accept one, add text to it")

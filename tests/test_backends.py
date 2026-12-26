@@ -351,6 +351,21 @@ def test_anthropic_refuses_an_empty_user_turn_that_was_answered():
     assert roles(first.add("").user("next")) == ["user", "assistant", "user"]
 
 
+async def test_anthropic_refuses_an_empty_user_turn_with_only_system_text_behind_it():
+    seen = []
+    b = sr.AnthropicBackend("claude-x", api_key="k", transport=_transport(seen, {"content": [{"type": "text", "text": "hi"}]}))
+    b.min_warm_chars = 0
+    rules = sr.ctx("s", backend=b).user("").system("rules")
+    for node in (rules, rules.assistant("a", partial=True), rules.assistant("a").user("next")):
+        with pytest.raises(ValueError, match="empty user turn"):
+            await sr.gen(node)
+    assert seen == []
+    # questions behind it are fine, but the part they share is no request yet
+    await sr.gen([rules.user("x"), rules.user("y")])
+    assert [body["messages"][0]["content"][0]["text"] for body in seen] == ["x", "y"]
+    assert all([block["text"] for block in body["system"]] == ["s", "rules"] for body in seen)
+
+
 async def test_anthropic_sends_no_block_of_whitespace_alone():
     seen = []
     b = sr.AnthropicBackend("claude-x", api_key="k", transport=_transport(seen, {"content": [{"type": "text", "text": "hi"}]}))
