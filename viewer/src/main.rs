@@ -66,7 +66,7 @@ fn run() -> Result<(), String> {
             _ => path = Some(PathBuf::from(a)),
         }
     }
-    let mut source = if demo { None } else { Some(Source { path: find(path)?, ..Default::default() }) };
+    let mut source = if demo { None } else { Some(Source { path: find(path, print.is_none())?, ..Default::default() }) };
     let mut app = App::new(source.as_ref().map_or("demo".into(), |s| s.path.display().to_string()));
     match &mut source {
         Some(s) => s.read(&mut app).map_err(|e| e.to_string())?,
@@ -175,9 +175,14 @@ impl Source {
     }
 }
 
-fn find(path: Option<PathBuf>) -> Result<PathBuf, String> {
+/// The events file to show. With `wait` it may still be missing, if its name is not that of a folder.
+fn find(path: Option<PathBuf>, wait: bool) -> Result<PathBuf, String> {
+    let names_file = |p: &Path| p.extension().is_some() && !p.to_string_lossy().ends_with(std::path::is_separator);
     let folder = match path {
-        Some(p) if !p.is_dir() => return Ok(p),
+        Some(p) if p.exists() && !p.is_dir() => return Ok(p),
+        Some(p) if !p.exists() && names_file(&p) => {
+            return if wait { Ok(p) } else { Err(format!("{} does not exist", p.display())) };
+        }
         Some(p) => p,
         None => "runs".into(),
     };
