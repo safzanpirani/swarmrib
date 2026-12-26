@@ -82,8 +82,8 @@ swarmrib-view runs/
 swarmrib-view runs/ --print 160x45
 ```
 
-`--demo` replays an invented run, `runs/` follows the newest `events*.jsonl` in that folder,
-and `--print` writes one frame as text for scripts and agents.
+`--demo` replays an invented run, `runs/` opens the newest `events*.jsonl` in that folder and
+follows it, and `--print` writes one frame as text for scripts and agents.
 
 - **One sentence on top** says how the run is doing: branches, what is running, what failed,
   a request that takes much longer than the others, the best score, how many
