@@ -102,15 +102,17 @@ async def main() -> None:
     first = await sr.gen(asks, max_tokens=args.max_tokens, temperature=0.7, warm_trunks=False)
     # score: did the branch state its premise after some grounding text?
     for a in first:
-        cut = a.find(r"^\W*Assumption:", flags=re.MULTILINE | re.IGNORECASE)
+        cut = a.find(r"^\W*(?:\w+ )?Assumption[ *]*:", flags=re.MULTILINE | re.IGNORECASE)
         a.meta["cut"] = cut
         a.score = float(cut is not None and cut > 0)
 
     # 2. pick a branch that stated an assumption and rewind to the token before it
-    pick = max(first, key=lambda a: (a.score, len(a.text)))
+    pick = max(first, key=lambda a: (a.score, a.meta["cut"] is not None, len(a.text)))
     cut = pick.meta["cut"]
     if cut is None:
-        raise SystemExit("no branch stated an assumption; try a larger --max-tokens")
+        raise SystemExit(
+            f"no reply has a line starting with 'Assumption:'; read them in {root.tree.events.path}, or try a larger --max-tokens"
+        )
     rewound = pick.rewind(cut)
     print(f"rewinding branch {first.index(pick)} at char {cut}: …{pick.text[max(0, cut - 80) : cut]!r}")
 

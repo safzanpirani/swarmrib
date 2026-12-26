@@ -85,7 +85,7 @@ Every reply states its premise on a line starting with `Assumption:`. The
 script picks one branch, finds that line and cuts the reply there:
 
 ```python
-cut = pick.find(r"^\W*Assumption:", flags=re.M | re.I)   # 160 in the recorded run
+cut = pick.find(r"^\W*(?:\w+ )?Assumption[ *]*:", flags=re.M | re.I)   # 160 in the recorded run
 rewound = pick.rewind(cut)
 ```
 
