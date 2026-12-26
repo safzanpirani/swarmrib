@@ -213,7 +213,9 @@ fn a_file_nobody_writes_to_is_not_live() {
     assert!(a.moving(end + 1.0));
     assert!(!a.moving(end + 9999.0));
     let still = frame(&mut a, 170, 50, end + 9999.0);
-    assert!(still.contains("never ended"));
+    // On top, below the timeline and beside the tree.
+    assert_eq!(still.matches("never ended").count(), 3, "{still}");
+    assert!(!still.contains("writing") && !still.contains("so far"), "{still}");
     // Nothing turns either.
     a.tick(0.1);
     assert_eq!(frame(&mut a, 170, 50, end + 9999.0), still);

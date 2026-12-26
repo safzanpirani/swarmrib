@@ -154,6 +154,11 @@ impl App {
         self.at.is_none() && now - self.full.last < SILENT && self.full.requests.iter().any(|r| r.to.is_none())
     }
 
+    /// An open request still runs. In a file nobody writes to any more it never ended.
+    fn runs(&self, now: f64) -> bool {
+        self.at.is_some() || self.live(now)
+    }
+
     /// The moment up to which bars are drawn.
     fn until(&self, now: f64) -> f64 {
         self.at.unwrap_or(if self.live(now) { now.max(self.full.last) } else { self.full.last })
@@ -404,7 +409,7 @@ impl App {
         let mut out: Vec<Vec<Span>> = vec![];
         let mut first = vec![Span::raw(format!("{branches} branch{}", if branches == 1 { "" } else { "es" }))];
         if open > 0 {
-            let word = if self.live(now) || self.at.is_some() { "running" } else { "never ended" };
+            let word = if self.runs(now) { "running" } else { "never ended" };
             first.push(Span::raw(", "));
             first.push(Span::styled(format!("{open} {word}"), Style::new().fg(color(Sort::Running)).bold()));
         }
@@ -415,7 +420,7 @@ impl App {
         if failed > lost {
             out.push(vec![Span::styled(format!("{} failed and sent again", failed - lost), Style::new().fg(color(Sort::Failed)))]);
         }
-        if let Some((r, for_, usual)) = self.slow(until).filter(|_| self.live(now) || self.at.is_some()) {
+        if let Some((r, for_, usual)) = self.slow(until).filter(|_| self.runs(now)) {
             let text = format!("#{} takes {} so far, others took {}", m.requests[r].rid, took(for_), took(usual));
             out.push(vec![Span::styled(text, Style::new().fg(color(Sort::Fresh)).bold())]);
         }
@@ -635,7 +640,7 @@ impl App {
             }
         }
         self.draw_axis(f, strip, hover.map(|h| h.0));
-        self.draw_legend(f, Rect { x: area.x, y: strip.bottom() + 1, width: area.width, height: 1 }, until);
+        self.draw_legend(f, Rect { x: area.x, y: strip.bottom() + 1, width: area.width, height: 1 }, now);
     }
 
     fn draw_lane_words(&self, f: &mut Frame, lane: usize, area: Rect, picked: bool, quiet: bool, now: f64) {
@@ -718,8 +723,9 @@ impl App {
         }
     }
 
-    fn draw_legend(&self, f: &mut Frame, area: Rect, until: f64) {
+    fn draw_legend(&self, f: &mut Frame, area: Rect, now: f64) {
         let m = self.m();
+        let until = self.until(now);
         let mut spent: Vec<(Sort, f64)> = [Sort::Cached, Sort::Fresh, Sort::Warm, Sort::Running].map(|s| (s, 0.0)).into();
         for r in &m.requests {
             let s = sort_of(r);
@@ -730,7 +736,7 @@ impl App {
         let mut line = vec![Span::styled(if self.playing { "⏸  " } else { "▶  " }, SOFT)];
         for (s, t) in spent.into_iter().filter(|e| e.1 > 0.0) {
             line.push(Span::styled("■ ", Style::new().fg(color(s))));
-            line.push(Span::raw(name(s)));
+            line.push(Span::raw(if s == Sort::Running && !self.runs(now) { "never ended" } else { name(s) }));
             line.push(Span::styled(format!(" {}   ", took(t)), SOFT));
         }
         let idle = until - self.full.start - busy(m, until).1;
@@ -852,6 +858,7 @@ impl App {
         let mut what = vec![Span::styled("■ ", Style::new().fg(color(s))), Span::styled(format!("#{} ", r.rid), Style::new().bold())];
         what.push(Span::raw(match s {
             Sort::Failed => "failed".into(),
+            Sort::Running if !self.runs(now) => "never ended".into(),
             Sort::Running if r.warm() => "warming the cache".into(),
             Sort::Running => "writing".into(),
             Sort::Warm => "warmed the cache".into(),
@@ -863,6 +870,7 @@ impl App {
         let until = self.until(now);
         let when = match r.to {
             Some(t) => format!("at {}, took {}", clock(r.from - self.full.start), took(t - r.from)),
+            None if !self.runs(now) => format!("at {}", clock(r.from - self.full.start)),
             None => format!("at {}, for {} so far", clock(r.from - self.full.start), took(until - r.from)),
         };
         vec![Line::from(what), Line::styled(when, SOFT)]
