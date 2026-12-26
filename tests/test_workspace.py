@@ -32,6 +32,21 @@ def test_copy_fork_isolates_branches_and_nests(tmp_path):
     assert repo.exists()
 
 
+def test_read_and_write_stay_inside_the_branch(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "f.txt").write_text("base\n")
+    branch = sr.Workspace(str(repo)).fork("a", use="copy")
+    for rel in (str(repo / "f.txt"), "../f.txt", "sub/../../f.txt"):
+        with pytest.raises(ValueError, match="inside the workspace"):
+            branch.write(rel, "changed\n")
+        with pytest.raises(ValueError, match="inside the workspace"):
+            branch.read(rel)
+    assert (repo / "f.txt").read_text() == "base\n"
+    assert branch.read("./f.txt") == "base\n"
+    branch.drop()
+
+
 def test_drop_only_removes_the_copy_created_by_fork(tmp_path):
     repo = tmp_path / "parent" / "repo"
     repo.mkdir(parents=True)
