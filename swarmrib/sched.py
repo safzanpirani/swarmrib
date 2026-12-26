@@ -12,6 +12,8 @@ are in flight at the same time.
 from __future__ import annotations
 
 import asyncio
+import time
+import warnings
 from collections.abc import Coroutine, Iterable
 from typing import Any
 
@@ -178,25 +180,35 @@ def keepalive(nodes: Iterable[Node], *, every: float = 270.0, backend: Backend |
     """Re-touch live nodes every `every` seconds so TTL caches (Anthropic) do not expire them.
 
     Collected nodes (`Tree.gc`) are skipped and the task ends once none are left.
-    Cancel the returned task to stop. Each touch is a one-token request that reads the cache."""
+    Cancel the returned task to stop. Each touch is a one-token request that reads the cache.
+    A touch that fails is reported as a warning and tried again next time."""
     if every <= 0:
         raise ValueError("every must be positive")
     targets = list(dict.fromkeys(nodes))
+    for t in targets:
+        if _backend([t], backend).concurrency < 1:
+            raise ValueError("concurrency must be positive")
     limits: dict[int, asyncio.Semaphore] = {}
 
     async def touch(node: Node) -> None:
         b = _backend([node], backend)
         if id(b) not in limits:
-            if b.concurrency < 1:
-                raise ValueError("concurrency must be positive")
             limits[id(b)] = asyncio.Semaphore(b.concurrency)
         async with limits[id(b)]:
             if node.alive:
-                await warm(node, backend=b, kind="keepalive")
+                try:
+                    await warm(node, backend=b, kind="keepalive")
+                except Exception as exc:  # noqa: BLE001 - one lost touch must not end the others
+                    warnings.warn(f"keepalive of {node!r} failed, next try in {every:g} s: {exc!r}")
 
     async def loop() -> None:
+        delay = every
         while any(t.alive for t in targets):
-            await asyncio.sleep(every)
-            await _parallel(touch(t) for t in targets if t.alive)
+            await asyncio.sleep(delay)
+            t0 = time.monotonic()
+            # replies of one trunk share its cache entry: touch it once
+            trunks = dict.fromkeys(_warmable(t) for t in targets if t.alive)
+            await _parallel(touch(t) for t in trunks if t is not None)
+            delay = max(0.0, every - (time.monotonic() - t0))
 
     return asyncio.create_task(loop())

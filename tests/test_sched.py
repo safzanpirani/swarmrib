@@ -1,4 +1,5 @@
 import asyncio
+import types
 
 import pytest
 
@@ -157,3 +158,51 @@ async def test_keepalive_skips_collected_waiters_on_a_serial_backend():
     targets = [root.user("a"), root.user("b")]
     await asyncio.wait_for(sr.keepalive(targets, every=0.001), 1)
     assert calls == targets[:1]
+
+
+async def test_keepalive_survives_a_failed_touch():
+    calls = []
+
+    class Flaky(sr.Backend):
+        async def warm(self, node):
+            calls.append(node)
+            if len(calls) == 1:
+                raise RuntimeError("overloaded")
+            node.tree.gc([node])
+            return sr.Usage()
+
+    trunk = sr.ctx(backend=Flaky()).user("q")
+    with pytest.warns(UserWarning, match="overloaded"):
+        await asyncio.wait_for(sr.keepalive([trunk], every=0.001), 1)
+    assert calls == [trunk, trunk]
+
+
+async def test_keepalive_touches_a_shared_trunk_once_and_keeps_its_period(monkeypatch):
+    clock, delays, calls = [0.0], [], []
+    real_sleep = asyncio.sleep
+
+    async def sleep(delay):
+        delays.append(delay)
+        await real_sleep(0)
+
+    class Slow(sr.SimBackend):
+        async def warm(self, node):
+            calls.append(node)
+            clock[0] += 40
+            if len(calls) == 2:
+                node.tree.gc([node])
+            return sr.Usage()
+
+    trunk = sr.ctx(backend=Slow()).user("q")
+    replies = await sr.gen(trunk, n=8, max_tokens=8)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr("swarmrib.sched.time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    calls.clear()
+    await asyncio.wait_for(sr.keepalive(replies, every=270), 1)
+    assert calls == [trunk, trunk]
+    assert delays == [270, 230]
+
+
+async def test_keepalive_without_a_backend_fails_at_once():
+    with pytest.raises(ValueError, match="no backend"):
+        sr.keepalive([sr.ctx().user("q")])

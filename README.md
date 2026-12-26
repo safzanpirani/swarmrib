@@ -165,7 +165,8 @@ Python 3.10+, one dependency (`httpx`). The Textual viewer needs the `tui` extra
   turn. Pass `warm_trunks=False` after an explicit warm to skip this step.
 
 `sr.keepalive(nodes, every=270)` re-touches trunks so a 5-minute TTL cache does
-not expire them between rounds. `Tree.gc()` marks subtrees dead, which stops
+not expire them between rounds. A touch that fails gives a warning and is tried
+again next time. `Tree.gc()` marks subtrees dead, which stops
 their keepalive and removes them from branch-point accounting.
 
 ## Branches that own a checkout
