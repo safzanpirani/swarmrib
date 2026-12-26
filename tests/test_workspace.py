@@ -52,14 +52,26 @@ def test_timeout_is_reported(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
-def test_timeout_stops_shell_children(tmp_path):
+@pytest.mark.parametrize("ctrl_c", [False, True])
+def test_timeout_and_ctrl_c_stop_shell_children(tmp_path, monkeypatch, ctrl_c):
     import shlex
     import sys
 
     script = "import fcntl, time; f=open('lock', 'w'); fcntl.flock(f, fcntl.LOCK_EX); print('ready', flush=True); time.sleep(5)"
     cmd = f"{shlex.quote(sys.executable)} -c {shlex.quote(script)} & wait"
-    result = sr.Workspace(str(tmp_path)).run(cmd, timeout=0.5)
-    assert result.timed_out and "ready" in result.output
+    ws = sr.Workspace(str(tmp_path))
+    if ctrl_c:
+
+        def communicate(self, **kwargs):
+            assert self.stdout.readline() == "ready\n"
+            raise KeyboardInterrupt
+
+        with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+            m.setattr(subprocess.Popen, "communicate", communicate)
+            ws.run(cmd)
+    else:
+        result = ws.run(cmd, timeout=0.5)
+        assert result.timed_out and "ready" in result.output
     # Allow a child that received SIGKILL to finish exiting after its shell.
     acquire = "import fcntl; f=open('lock'); fcntl.flock(f, fcntl.LOCK_EX)"
     subprocess.run([sys.executable, "-c", acquire], cwd=tmp_path, check=True, timeout=1)

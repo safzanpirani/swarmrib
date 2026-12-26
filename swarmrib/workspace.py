@@ -137,15 +137,18 @@ class Workspace:
         ) as p:
             try:
                 stdout, stderr = p.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired as exc:
+            except BaseException as exc:
                 if posix:
-                    # Killing only the shell leaves benchmark children running.
+                    # Killing only the shell leaves benchmark children running, and
+                    # Ctrl-C does not reach the command in its own session.
                     try:
                         os.killpg(p.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
                 else:
                     p.kill()
+                if not isinstance(exc, subprocess.TimeoutExpired):
+                    raise
                 # A detached descendant can still hold the pipes open.
                 output = (exc.stdout or b"") + (exc.stderr or b"")
                 return RunResult(code=-1, output=output.decode(errors="replace"), timed_out=True)
