@@ -250,11 +250,17 @@ async def test_openai_reads_the_key_file_when_the_key_is_empty(tmp_path):
     assert seen == ["Bearer secret"] * 2
 
 
-def test_anthropic_from_env_accepts_the_general_key(monkeypatch):
-    for name in ("ANTHROPIC_API_KEY", "SWARMRIB_API_KEY_FILE"):
-        monkeypatch.delenv(name, raising=False)
+def test_anthropic_from_env_takes_the_general_key_last(tmp_path, monkeypatch):
+    key_file = tmp_path / "key"
+    key_file.write_text("from file\n")
     monkeypatch.setenv("SWARMRIB_BACKEND", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "own")
+    monkeypatch.setenv("SWARMRIB_API_KEY_FILE", str(key_file))
     monkeypatch.setenv("SWARMRIB_API_KEY", "general")
+    assert sr.from_env()._http.headers["x-api-key"] == "own"
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert sr.from_env()._http.headers["x-api-key"] == "from file"
+    monkeypatch.delenv("SWARMRIB_API_KEY_FILE")
     assert sr.from_env()._http.headers["x-api-key"] == "general"
 
 

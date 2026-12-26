@@ -24,8 +24,10 @@ def from_env() -> Backend:
     if kind == "sim":
         return SimBackend(concurrency=int(conc or 8))
     if kind == "anthropic":
-        key = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("SWARMRIB_API_KEY")
-        if not key and os.environ.get("SWARMRIB_API_KEY_FILE"):
+        key = os.environ.get("ANTHROPIC_API_KEY")
+        if not key and not os.environ.get("SWARMRIB_API_KEY_FILE"):
+            key = os.environ.get("SWARMRIB_API_KEY")
+        elif not key:
             with open(os.path.expanduser(os.environ["SWARMRIB_API_KEY_FILE"])) as f:
                 key = f.read().strip()
         return AnthropicBackend(
