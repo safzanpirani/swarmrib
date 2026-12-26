@@ -883,9 +883,14 @@ impl App {
     }
 
     fn draw_foot(&self, f: &mut Frame, area: Rect) {
+        let space = match self.at {
+            _ if self.playing => "pause",
+            Some(_) => "resume",
+            None => "replay",
+        };
         let mut line = vec![];
         for (k, what) in [
-            ("space", if self.playing { "pause" } else { "replay" }),
+            ("space", space),
             ("←→", "request"),
             ("↑↓", "tree"),
             ("b", "best"),

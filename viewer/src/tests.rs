@@ -355,6 +355,18 @@ fn a_backwards_clock_does_not_move_a_request_to_another_lane_in_replay() {
 }
 
 #[test]
+fn the_footer_says_what_space_does_next() {
+    let mut a = app(demo());
+    let last = demo().last().unwrap().t;
+    assert!(frame(&mut a, 170, 50, last).contains("space replay"));
+    a.replay();
+    a.tick(1.0);
+    assert!(frame(&mut a, 170, 50, last).contains("space pause"));
+    a.key(ratatui::crossterm::event::KeyCode::Char(' ').into());
+    assert!(frame(&mut a, 170, 50, last).contains("space resume"));
+}
+
+#[test]
 fn a_failed_warmup_followed_by_generation_is_not_a_retry() {
     let mut a = app(events(
         r#"{"ev":"node","t":0,"id":"q","text":"question"}
