@@ -108,7 +108,7 @@ user turn, with a different lens:
 
 ```python
 asks = trunk.fork(8, lambda i, n: n.add(f"Through the lens of {LENSES[i]}, ..."))
-first = await sr.gen(asks, max_tokens=450, temperature=0.7)
+first = await sr.gen(asks, max_tokens=450, temperature=0.7, warm_trunks=False)  # the trunk is warm already
 ```
 
 The warm request read 34,133 tokens in 11.7 s. Each of the eight branches then
